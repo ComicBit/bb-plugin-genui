@@ -99,7 +99,7 @@ export interface UiRuntime {
   /**
    * Stable identity of this block (one reply's one UI), for data a component
    * snapshots the first time it renders so an old reply keeps meaning what
-   * it meant. Null where nothing should persist (the gallery).
+   * it meant. Null where no block-specific state should persist (the gallery; it still shares the global Wrap lines setting).
    */
   blockKey: string | null;
 }

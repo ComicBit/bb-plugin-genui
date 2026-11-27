@@ -29,6 +29,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   act(() => root.unmount());
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -81,5 +82,106 @@ describe("Wrap lines in a reply's source panel", () => {
     act(() => wrapButton().click());
     expect(viewerOverflow()).toBe("wrap");
     expect(wrapButton().getAttribute("aria-pressed")).toBe("true");
+  });
+});
+
+describe("Wrap lines is one setting for every code view", () => {
+  const buttons = () => [...container.querySelectorAll<HTMLButtonElement>('button[aria-label="Wrap lines"]')];
+  const overflows = () => [...container.querySelectorAll("pre")].map((pre) => pre.dataset.overflow);
+
+  it("wraps and unwraps every code view on screen from one button", () => {
+    act(() =>
+      root.render(
+        <UiRuntimeContext.Provider value={runtime}>
+          <Code props={{ code: "const a = 1;", language: "ts" }} />
+          <Diff props={{ patch: PATCH }} />
+        </UiRuntimeContext.Provider>,
+      ),
+    );
+    expect(buttons()).toHaveLength(2);
+    expect(overflows()).toEqual(["scroll", "scroll"]);
+
+    act(() => buttons()[0]!.click());
+    expect(overflows()).toEqual(["wrap", "wrap"]);
+    expect(buttons().map((button) => button.getAttribute("aria-pressed"))).toEqual(["true", "true"]);
+
+    act(() => buttons()[1]!.click());
+    expect(overflows()).toEqual(["scroll", "scroll"]);
+  });
+
+  it("applies a choice made in one block to a block mounted later", () => {
+    show("code");
+    act(() => wrapButton().click());
+    act(() => root.unmount());
+    root = createRoot(container);
+    show("diff");
+    expect(viewerOverflow()).toBe("wrap");
+  });
+
+  it("keeps the reply's source panel in step with the code blocks", () => {
+    const reply = <ReplySource source={`Text("${"long ".repeat(40)}")`} language="ui" files={[]} diagnostics={[]} />;
+    const openSource = () => act(() => [...container.querySelectorAll("button")].find((button) => button.textContent === "Source")!.click());
+    act(() => root.render(reply));
+    openSource();
+    act(() => wrapButton().click());
+    act(() => root.unmount());
+    root = createRoot(container);
+    act(() => root.render(reply));
+    openSource();
+    expect(viewerOverflow()).toBe("wrap");
+
+    act(() =>
+      root.render(
+        <UiRuntimeContext.Provider value={runtime}>
+          {reply}
+          <Code props={{ code: "const a = 1;", language: "ts" }} />
+        </UiRuntimeContext.Provider>,
+      ),
+    );
+    openSource();
+    const codeButton = buttons()[buttons().length - 1]!;
+    act(() => codeButton.click());
+    expect(overflows()).toEqual(["scroll", "scroll"]);
+  });
+});
+
+describe("Wrap lines when storage changes under the page", () => {
+  const KEY = "bb.genui.lineWrap";
+  const otherWindow = (key: string | null, newValue: string | null) =>
+    act(() => {
+      window.dispatchEvent(new StorageEvent("storage", { key, newValue }));
+    });
+
+  it("follows another window's choice, and its clearing of storage", () => {
+    show("code");
+    expect(viewerOverflow()).toBe("scroll");
+
+    localStorage.setItem(KEY, "wrap");
+    otherWindow(KEY, "wrap");
+    expect(viewerOverflow()).toBe("wrap");
+    expect(wrapButton().getAttribute("aria-pressed")).toBe("true");
+
+    localStorage.clear();
+    otherWindow(null, null);
+    expect(viewerOverflow()).toBe("scroll");
+    expect(wrapButton().getAttribute("aria-pressed")).toBe("false");
+  });
+
+  it("keeps the user's choice for this page when it cannot be saved, until another window decides", () => {
+    localStorage.setItem(KEY, "scroll");
+    show("code");
+    vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+      throw new DOMException("full", "QuotaExceededError");
+    });
+
+    act(() => wrapButton().click());
+    expect(viewerOverflow()).toBe("wrap");
+    expect(wrapButton().getAttribute("aria-pressed")).toBe("true");
+
+    vi.restoreAllMocks();
+    localStorage.setItem(KEY, "scroll");
+    otherWindow(KEY, "scroll");
+    expect(viewerOverflow()).toBe("scroll");
+    expect(wrapButton().getAttribute("aria-pressed")).toBe("false");
   });
 });

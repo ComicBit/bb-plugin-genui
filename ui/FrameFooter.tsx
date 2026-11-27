@@ -11,7 +11,7 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Diagnostic } from "../core/types";
 import type { CodeOverflowMode } from "@get-bb/plugin-sdk/app";
-import { SourceView, viewerPath, WrapButton } from "./components/code";
+import { SourceView, useLineWrap, viewerPath, WrapButton } from "./components/code";
 
 /** A file the spec reads with Load or Snippet, as the source panel lists it. */
 export interface SourceFile {
@@ -118,7 +118,7 @@ export function GalleryFooter({
   markdown?: () => string;
 }) {
   const [open, setOpen] = useState(false);
-  const [overflow, setOverflow] = useState<CodeOverflowMode>("scroll");
+  const [overflow, setOverflow] = useLineWrap();
   const panelId = useId();
   const { copied, copy } = useCopy(() => source, SOURCE_COPY);
   return (
@@ -229,7 +229,7 @@ export function ReplySource({
   markdown?: () => string;
 }) {
   const [open, setOpen] = useState(false);
-  const [overflow, setOverflow] = useState<CodeOverflowMode>("scroll");
+  const [overflow, setOverflow] = useLineWrap();
   const panelId = useId();
   const { copied, copy } = useCopy(() => source, SOURCE_COPY);
   const lines = source.replace(/\n$/, "").split("\n").length;

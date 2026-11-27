@@ -9,7 +9,6 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { displayPath, workspacePath } from "../../core/test-results";
 import { useUiRuntime, type TextFile } from "../runtime";
-import { propsKey } from "../usePersistedState";
 import { formatNumber } from "../values";
 import { useLineWrap, WrapButton } from "./code";
 import { FOCUS_RING } from "./inputs";
@@ -256,7 +255,7 @@ export function CodeExcerpt({
   const shownPath = useShownPath()(path);
   const marked = mark.end - mark.start + 1;
   const range = mark.start === mark.end ? `L${mark.start}` : `L${mark.start}–${mark.end}`;
-  const [overflow, setOverflow] = useLineWrap(`excerpt:${propsKey([path, mark.start, mark.end])}`);
+  const [overflow, setOverflow] = useLineWrap();
   const wrap = overflow === "wrap";
   const frame = (body: ReactNode, caption: ReactNode = range) => (
     <div className="min-w-0 overflow-hidden rounded-lg border border-border bg-background">

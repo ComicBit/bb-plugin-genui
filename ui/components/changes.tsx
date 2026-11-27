@@ -25,7 +25,6 @@ import {
 } from "../../core/project";
 import type { rpcContract } from "../../server";
 import { useUiRuntime } from "../runtime";
-import { propsKey } from "../usePersistedState";
 import { formatNumber, TONE_PILL, type Props, type Tone } from "../values";
 import { useLineWrap, WrapButton } from "./code";
 import { ErrorLine } from "./display";
@@ -346,7 +345,7 @@ function FileRow({
   const [open, setOpen] = useState(false);
   const [mounted, setMounted] = useState(false);
   if (open && !mounted) setMounted(true);
-  const [overflow, setOverflow] = useLineWrap(`changes:${propsKey([target, file.path])}`);
+  const [overflow, setOverflow] = useLineWrap();
   const { directory, name } = splitPath(file.path);
   const counted = file.diff !== "binary";
   return (

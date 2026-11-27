@@ -1,7 +1,7 @@
 // Code, file snippets, diffs and diagrams drawn by BB's own viewers, so they
 // carry the user's code theme, highlighting and gutters exactly like code
 // elsewhere in BB.
-import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { type MouseEvent, type ReactNode, type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { flushSync } from "react-dom";
 import {
   type CodeOverflowMode,
@@ -16,7 +16,6 @@ import { useCodeHeight } from "../codeHeight";
 import { useUiRuntime } from "../runtime";
 import { useSketchFont } from "../sketchFont";
 import { useBackdropColor, useDarkTheme } from "../theme";
-import { propsKey, usePersistedState } from "../usePersistedState";
 import { finiteNumber, optionalText, text, type Props } from "../values";
 import { DIAGRAM_SVG, DiagramDetails, DiagramViewer } from "./diagram";
 import { ErrorLine } from "./display";
@@ -85,11 +84,50 @@ function CopyButton({ code }: { code: string }) {
   );
 }
 
+const LINE_WRAP_KEY = "bb.genui.lineWrap";
+const lineWrapListeners = new Set<() => void>();
+let unsavedLineWrap: CodeOverflowMode | null = null;
+
 const acceptOverflow = (stored: unknown): CodeOverflowMode | null => (stored === "wrap" || stored === "scroll" ? stored : null);
 
-/** Whether a block's long lines wrap, kept across remounts and reloads like Logs' toggle. Off by default, as in BB. */
-export function useLineWrap(id: string) {
-  return usePersistedState<CodeOverflowMode>(`${id}:overflow`, "scroll", acceptOverflow);
+function readLineWrap(): CodeOverflowMode {
+  let stored: CodeOverflowMode | null = null;
+  try {
+    stored = acceptOverflow(localStorage.getItem(LINE_WRAP_KEY));
+  } catch {
+    // Storage is blocked: nothing stored.
+  }
+  return unsavedLineWrap ?? stored ?? "scroll";
+}
+
+function writeLineWrap(next: CodeOverflowMode): void {
+  try {
+    localStorage.setItem(LINE_WRAP_KEY, next);
+    unsavedLineWrap = null;
+  } catch {
+    unsavedLineWrap = next;
+  }
+  for (const listener of lineWrapListeners) listener();
+}
+
+function subscribeLineWrap(listener: () => void): () => void {
+  lineWrapListeners.add(listener);
+  // Another window changed the setting (or cleared storage): its choice replaces one this page could not save.
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== LINE_WRAP_KEY && event.key !== null) return;
+    unsavedLineWrap = null;
+    listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    lineWrapListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+/** One choice for every code view, kept in localStorage; every view on screen follows a change. Off by default, as in BB. */
+export function useLineWrap(): [CodeOverflowMode, (next: CodeOverflowMode) => void] {
+  return [useSyncExternalStore(subscribeLineWrap, readLineWrap, () => "scroll"), writeLineWrap];
 }
 
 /** BB's "Wrap lines" toggle for its code and diff viewers. */
@@ -174,7 +212,7 @@ export function Code({ props }: { props: Props }) {
   const code = text(props.code);
   const language = optionalText(props.language)?.trim().toLowerCase() || null;
   const extension = language === null ? "txt" : (EXTENSIONS[language] ?? language.replace(/[^a-z0-9]/g, "")) || "txt";
-  const [overflow, setOverflow] = useLineWrap(`code:${propsKey([code, language])}`);
+  const [overflow, setOverflow] = useLineWrap();
   return (
     <CodeFrame
       caption={<span className="truncate">{language ?? "code"}</span>}
@@ -214,7 +252,7 @@ export function Snippet({ props }: { props: Props }) {
     range = to !== null ? `L${from}–${to}` : requestedFrom !== null ? `L${from}+` : null;
   }
   const label = range === null ? path : `${path} ${range}`;
-  const [overflow, setOverflow] = useLineWrap(`snippet:${propsKey([path, requestedFrom, to])}`);
+  const [overflow, setOverflow] = useLineWrap();
 
   let body: ReactNode;
   if (error !== null) {
@@ -289,7 +327,7 @@ export function Diff({ props }: { props: Props }) {
   const lines = patch.split("\n");
   const added = lines.filter((line) => line.startsWith("+") && !line.startsWith("+++")).length;
   const removed = lines.filter((line) => line.startsWith("-") && !line.startsWith("---")).length;
-  const [overflow, setOverflow] = useLineWrap(`diff:${propsKey(patch)}`);
+  const [overflow, setOverflow] = useLineWrap();
   return (
     <CodeFrame
       caption={

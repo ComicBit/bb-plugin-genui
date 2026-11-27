@@ -21,6 +21,7 @@ import { RenderNodes } from "./render";
 import { useReservedHeight } from "./reservedHeight";
 import { AnswersContext, UiRuntimeContext, type Answers, type UiRuntime } from "./runtime";
 import { openableLink } from "./components/action-logic";
+import { useLineWrap } from "./components/code";
 import { HintProvider } from "./components/inputs";
 import { EntranceContext, newStreamCadence, trackStream, useMotionScope } from "./components/motion";
 import { foundImages, foundWikiPhotos } from "./webLookups";
@@ -230,8 +231,10 @@ export function LiveUi({
       }),
     [program, data, inGallery],
   );
+  const [lineWrap] = useLineWrap();
   const { content, minHeight } = useReservedHeight(
-    stateKey,
+    // Wrapped code lays out taller: a height settled in the other mode would hold a gap.
+    lineWrap === "wrap" ? `${stateKey}:wrap` : stateKey,
     holds > 0 || files.some((file) => file.status === "reading"),
     superseded === null,
   );
