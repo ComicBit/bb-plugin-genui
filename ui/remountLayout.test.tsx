@@ -90,6 +90,7 @@ beforeAll(() => {
     JSON.stringify([
       ["bb.genui.state:hold:assistant:1#ui#0", [720, 500]],
       ["bb.genui.state:stuck:assistant:1#ui#0", [720, 500]],
+      ["bb.genui.state:wrapped:assistant:1#ui#0:wrap", [720, 500]],
     ]),
   );
 });
@@ -181,6 +182,23 @@ describe("a block BB mounts again", () => {
       await vi.advanceTimersByTimeAsync(4500);
     });
     expect(holder?.style.minHeight).toBe("");
+  });
+
+  it("keeps a height settled with Wrap lines off or on apart, since wrapped code lays out taller", () => {
+    const holder = () => container.querySelector<HTMLElement>("[data-genui-fence] .group\\/genui > div");
+    // Wrap lines was turned on while the block was unmounted: the height it settled at unwrapped is not its height now.
+    localStorage.setItem("bb.genui.lineWrap", "wrap");
+    renderBlock("hold", 'Image("late.png", "Late")');
+    expect(holder()?.style.minHeight).toBe("");
+    act(() => root.render(null));
+    renderBlock("wrapped", 'Image("late.png", "Late")');
+    expect(holder()?.style.minHeight).toBe("500px");
+
+    // And turned off: the height it settled at wrapped is not held.
+    act(() => root.render(null));
+    localStorage.removeItem("bb.genui.lineWrap");
+    renderBlock("wrapped", 'Image("late.png", "Late")');
+    expect(holder()?.style.minHeight).toBe("");
   });
 
   it("remembers no placeholder's height while a picture it read is still decoding", async () => {

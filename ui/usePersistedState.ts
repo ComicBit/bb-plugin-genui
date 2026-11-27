@@ -2,7 +2,7 @@
 // steps they unchecked, numbers they changed) without a `$state` in the spec.
 // BB's timeline unmounts rows that scroll out of view and remounts them on the
 // way back, so plain useState would lose the user's changes; this keeps them
-// per block in localStorage (or in memory where nothing persists: the gallery).
+// per block in localStorage (or in memory where a block has no key: the gallery).
 import { useCallback, useState } from "react";
 import { useUiRuntime } from "./runtime";
 
