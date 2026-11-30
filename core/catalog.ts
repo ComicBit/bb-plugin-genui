@@ -282,7 +282,7 @@ export const COMPONENTS = {
   Checklist: {
     group: "Inputs",
     params: [{ name: "value", kind: "binding", holds: "list" }, { name: "options", kind: "list" }, label],
-    summary: "multi-select, state []",
+    summary: "multi-select, state []; wrap in a Form to stage answers",
   },
   ListEditor: {
     group: "Inputs",
