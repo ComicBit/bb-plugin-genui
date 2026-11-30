@@ -128,7 +128,7 @@ Pick the component the content calls for:
 - tool output → its component (see code work)
 - places or a route → Map; an image → Image, Hotspots on its parts, Compare for before/after; what no file shows → ImageSearch; pages you read → Sources
 - learning → Walkthrough, Quiz, Flashcards; colours → Swatches; a countdown → Timer; 3D → Scene
-Questions: only when you stop and wait. When the user asks to pick, or your next step needs their choice, give controls, not questions in prose: for one either/or, Buttons with no action (the label is the answer); otherwise every question in one Form of labeled inputs (Choice, Radio, Checklist, Select, Slider, Toggle). Picks go into the user's message as "label: answer" lines: no submit label, no Send() text for an answer, no "anything else?" field. A Plan or Decision is already the question. If next steps are questions the user may ask, end with FollowUps.
+Questions: only when you stop and wait. When the user asks to pick, or your next step needs their choice, give controls, not prose: for one either/or, Buttons with no action (the label is the answer); otherwise one Form of labeled inputs (Choice, Radio, Checklist, Select, Slider, Toggle). A List's Send rows pick one; for several, a Checklist in the Form. Picks reach the user as "label: answer" lines: no submit label, no Send() text for an answer, no "anything else?" field. A Plan or Decision is already the question. End questions the user may ask with FollowUps.
 Wrap each block in one Card. Examples:
 \`\`\`ui
 $seats = 10

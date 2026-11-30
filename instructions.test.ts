@@ -35,6 +35,13 @@ describe("agent instructions", () => {
     }
   });
 
+  // Regression: a List of Send rows reads as a menu of picks; the guidance
+  // must keep it single-select and send multi-pick menus to Checklist+Form.
+  it("steer multi-pick menus to Checklist in a Form, not List", () => {
+    expect(AGENT_INSTRUCTIONS).toContain("A List's Send rows pick one; for several, a Checklist in the Form");
+    expect(COMPONENTS.Checklist.summary).toContain("Form");
+  });
+
   it("carry examples that compile and render without errors", () => {
     const examples = [...`${AGENT_INSTRUCTIONS}\n${CODE_WORK_INSTRUCTIONS}`.matchAll(/```ui\n([\s\S]*?)\n```/g)].map((match) => match[1]);
     expect(examples.length).toBeGreaterThan(3);
