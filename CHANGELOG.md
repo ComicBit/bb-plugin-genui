@@ -4,6 +4,11 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Gallery shows a picture you give it (a path or an https URL) whole, at its own shape, between 3:4 and 4:1. Before, every picture was cropped to a 4:3 box, so a wide screenshot showed only its middle third. Found photos (`query`) keep the 4:3 crop.
+
 ## [0.3.2] - 2026-11-07
 
 ### Fixed

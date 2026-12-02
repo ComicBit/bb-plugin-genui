@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { finiteNumber, isObject, list, optionalText, text, type Props } from "../values";
 import { useImageSearch, type FoundImage } from "../webLookups";
 import { ErrorLine } from "./display";
-import { useImageUrl, WebOffLine } from "./media";
+import { useImageUrl, usePictureSizes, WebOffLine, wholeAspect } from "./media";
 import { RISE, useEntrance } from "./motion";
 import { useViewer, type Viewable } from "./viewer";
 
@@ -55,8 +55,19 @@ const FRAME = "relative block w-full overflow-hidden rounded-lg border border-bo
 const ZOOM_BUTTON =
   "block w-full cursor-zoom-in p-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-1 focus-visible:ring-offset-background";
 
-/** A picture filling its box (cropped to it), faded in once decoded. */
-export function Fill({ url, alt, onFailed }: { url: string; alt: string; onFailed: () => void }) {
+export function Fill({
+  url,
+  alt,
+  fit = "cover",
+  onDecoded,
+  onFailed,
+}: {
+  url: string;
+  alt: string;
+  fit?: "cover" | "contain";
+  onDecoded?: (picture: HTMLImageElement) => void;
+  onFailed: () => void;
+}) {
   const [decoded, setDecoded] = useState<string | null>(null);
   const ready = decoded === url;
   return (
@@ -67,10 +78,14 @@ export function Fill({ url, alt, onFailed }: { url: string; alt: string; onFaile
         alt={alt}
         decoding="async"
         draggable={false}
-        onLoad={() => setDecoded(url)}
+        onLoad={(event) => {
+          setDecoded(url);
+          onDecoded?.(event.currentTarget);
+        }}
         onError={onFailed}
         className={cn(
-          "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+          "absolute inset-0 size-full transition-opacity duration-300 motion-reduce:transition-none",
+          fit === "contain" ? "object-contain" : "object-cover",
           ready ? "opacity-100" : "opacity-0",
         )}
       />
@@ -157,6 +172,7 @@ function entry(item: unknown): Entry | null {
 }
 
 /** Above this many pictures (without `columns`) the gallery is one scrolling strip, not a tall grid. */
+const FOUND_PHOTO_ASPECT = 4 / 3;
 const STRIP_AFTER = 9;
 const GRID_GAP = "0.5rem";
 
@@ -172,6 +188,8 @@ function Tile({
   onOpen: (opener: HTMLButtonElement) => void;
 }) {
   const rise = useEntrance<HTMLElement>(RISE);
+  const named = src !== null;
+  const { sizes, remember } = usePictureSizes([src]);
   const found = useImageSearch(query ?? "");
   const credit = found?.ok ? found.image : null;
   const image = useImageUrl(src ?? credit?.url ?? null);
@@ -194,7 +212,7 @@ function Tile({
   const label = caption ?? alt;
   return (
     <figure ref={rise} className="m-0 flex min-w-0 flex-col gap-1.5">
-      <div className={cn(FRAME, "aspect-[4/3]")}>
+      <div className={FRAME} style={{ aspectRatio: named ? wholeAspect(sizes[0] ?? null) : FOUND_PHOTO_ASPECT }}>
         {url !== null ? (
           <button
             type="button"
@@ -202,7 +220,13 @@ function Tile({
             onClick={(event) => onOpen(event.currentTarget)}
             className={cn(ZOOM_BUTTON, "absolute inset-0")}
           >
-            <Fill url={url} alt={alt} onFailed={() => setBroken(url)} />
+            <Fill
+              url={url}
+              alt={alt}
+              fit={named ? "contain" : "cover"}
+              onDecoded={named ? (picture) => remember(src, picture) : undefined}
+              onFailed={() => setBroken(url)}
+            />
           </button>
         ) : off || failure !== null ? (
           <span className="absolute inset-0 flex items-center justify-center p-3 text-center text-[11px] leading-4 text-muted-foreground">

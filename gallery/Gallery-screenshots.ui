@@ -1,0 +1,9 @@
+Card("Screens in the new flow", [
+  Gallery([
+    {src: "images/shot-dashboard.webp", caption: "Orders: Inbox on the left, Publish on the right"},
+    {src: "images/shot-editor.webp", caption: "Editor: Pages on the left, Publish on the right"},
+    {src: "images/shot-billing.webp", caption: "Billing: Plans on the left, Publish on the right"},
+    {src: "images/shot-settings.webp", caption: "Settings dialog"},
+    {src: "images/shot-phone.webp", caption: "Phone layout"}
+  ], columns: 2)
+])

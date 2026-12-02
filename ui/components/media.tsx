@@ -2,7 +2,7 @@
 // `$BB_THREAD_STORAGE/…`) or an https URL, is read through the plugin
 // backend: files confined to the thread, https images through the
 // address-checked proxy that the webLookups setting switches off.
-import { useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useState, type CSSProperties } from "react";
 import { cn } from "@/lib/utils";
 import { useUiRuntime, type ImageSize, type ImageUrl } from "../runtime";
 import { optionalText, text, type Props } from "../values";
@@ -117,6 +117,45 @@ function pictureBox({ width, height }: ImageSize): CSSProperties {
 export function decodedSize(picture: HTMLImageElement): ImageSize | null {
   if (picture.naturalWidth <= 0 || picture.naturalHeight <= 0 || /^data:image\/svg\+xml[;,]/i.test(picture.src)) return null;
   return { width: picture.naturalWidth, height: picture.naturalHeight };
+}
+
+const MAX_FRAME_ASPECT = 4;
+const MIN_FRAME_ASPECT = 3 / 4;
+const UNSIZED_FRAME_ASPECT = 4 / 3;
+
+export function wholeAspect(size: ImageSize | null): number {
+  if (size === null) return UNSIZED_FRAME_ASPECT;
+  return Math.min(MAX_FRAME_ASPECT, Math.max(MIN_FRAME_ASPECT, size.width / size.height));
+}
+
+function pictureTarget(src: string) {
+  return imageTarget(imageSource(src.trim()));
+}
+
+export function usePictureSizes(srcs: readonly (string | null)[]): {
+  readonly sizes: readonly (ImageSize | null)[];
+  readonly remember: (src: string, picture: HTMLImageElement) => void;
+} {
+  const { loadImage } = useUiRuntime();
+  const [decoded, setDecoded] = useState<ReadonlyMap<string, ImageSize>>(() => new Map());
+  const sizes = srcs.map((src) => {
+    const target = src === null ? null : pictureTarget(src);
+    return target === null ? null : (decoded.get(target) ?? loadImage?.size(target) ?? null);
+  });
+  const remember = useCallback(
+    (src: string, picture: HTMLImageElement) => {
+      const target = pictureTarget(src);
+      const natural = decodedSize(picture);
+      if (target === null || natural === null) return;
+      loadImage?.rememberSize(target, natural);
+      setDecoded((previous) => {
+        const before = previous.get(target);
+        return before?.width === natural.width && before.height === natural.height ? previous : new Map(previous).set(target, natural);
+      });
+    },
+    [loadImage],
+  );
+  return { sizes, remember };
 }
 
 /** The one quiet line web media show when the webLookups setting is off; `what` names the thing ("Map"). */
