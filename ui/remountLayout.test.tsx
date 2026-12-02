@@ -3,7 +3,7 @@
 // first frame: no placeholder that grows when a picture arrives, no choices
 // that fold when the outline arrives, no reservation dropped while a picture
 // is still being read (a remote BB can take seconds per picture).
-import { act } from "react";
+import { act, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
@@ -46,6 +46,7 @@ vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => ({
   useRpc: () => rpc,
   useSettings: () => ({ values: { animations: true }, isLoading: false }),
   experimental_Icon: () => <span aria-hidden="true" />,
+  UrlLink: ({ href, children }: { href: string; children: ReactNode }) => <a href={href}>{children}</a>,
 }));
 
 let container: HTMLDivElement;
@@ -225,6 +226,147 @@ describe("a block BB mounts again", () => {
       await vi.advanceTimersByTimeAsync(4500);
     });
     expect(holder?.style.minHeight).toBe("");
+  });
+});
+
+const frameOf = (img: HTMLImageElement) => img.closest("button")!.parentElement!;
+const shapeOf = (element: HTMLElement) => Number(element.style.aspectRatio);
+
+describe("a Gallery picture", () => {
+  const arrives = (path: string, mime = "image/png") => act(async () => pictures.get(path)?.({ ok: true, dataUrl: `data:${mime};base64,AAAA` }));
+
+  it("is shown whole at its own shape, and so again on the first frame of a remount", async () => {
+    renderBlock("page", 'Gallery(["mock-wide.png"])');
+    await arrives("mock-wide.png");
+    const img = container.querySelector("img")!;
+    decode(img, 916, 244);
+    expect(shapeOf(frameOf(img))).toBeCloseTo(916 / 244, 5);
+    expect(img.className).toContain("object-contain");
+    expect(img.className).not.toContain("object-cover");
+
+    act(() => root.render(null));
+    renderBlock("page", 'Gallery(["mock-wide.png"])');
+    expect(shapeOf(container.querySelector("figure > div")!)).toBeCloseTo(916 / 244, 5);
+  });
+
+  it("keeps a frame between 3:4 and 4:1", async () => {
+    renderBlock("page", 'Gallery(["banner.png", "tower.png"])');
+    await arrives("banner.png");
+    await arrives("tower.png");
+    const [banner, tower] = [...container.querySelectorAll("img")];
+    decode(banner!, 2000, 100);
+    decode(tower!, 300, 1000);
+    expect(shapeOf(frameOf(banner!))).toBe(4);
+    expect(shapeOf(frameOf(tower!))).toBe(0.75);
+  });
+
+  it("keeps the 4:3 frame for an SVG, and remembers no size for it", async () => {
+    renderBlock("page", 'Gallery(["art.svg"])');
+    await arrives("art.svg", "image/svg+xml");
+    const img = container.querySelector("img")!;
+    decode(img, 200, 150);
+    expect(shapeOf(frameOf(img))).toBeCloseTo(4 / 3, 5);
+
+    act(() => root.render(null));
+    renderBlock("page", 'Gallery(["art.svg"])');
+    expect(shapeOf(container.querySelector("figure > div")!)).toBeCloseTo(4 / 3, 5);
+  });
+
+  it("keeps a found photo (a query) in a 4:3 filled frame", async () => {
+    Object.defineProperty(Element.prototype, "animate", { value: () => ({ cancel() {} }), configurable: true });
+    const original = rpc.call.getMockImplementation()!;
+    try {
+      rpc.call.mockImplementation((method: string, params: { path?: string }) =>
+        method === "web_search"
+          ? Promise.resolve({
+              ok: true,
+              image: { url: "https://upload.example/found.jpg", title: "Found", creator: "A", license: "CC0", licenseUrl: null, sourceUrl: "https://commons.example/found" },
+            })
+          : method === "web_image"
+            ? new Promise((resolve) => pictures.set("https://upload.example/found.jpg", resolve))
+            : original(method, params),
+      );
+      renderBlock("page", 'Gallery([{query: "a found photo"}])');
+      await act(async () => {});
+      await act(async () => {});
+      await arrives("https://upload.example/found.jpg");
+      const img = container.querySelector("img")!;
+      decode(img, 2000, 400);
+      expect(shapeOf(frameOf(img))).toBeCloseTo(4 / 3, 5);
+      expect(img.className).toContain("object-cover");
+    } finally {
+      rpc.call.mockImplementation(original);
+      delete (Element.prototype as { animate?: unknown }).animate;
+    }
+  });
+});
+
+describe("OptionCards pictures", () => {
+  const cards = (...images: (string | null)[]) =>
+    `$pick = "a"\nOptionCards($pick, [${images
+      .map((image, index) => `{value: "${"abc"[index]}", title: "Option ${"ABC"[index]}"${image === null ? "" : `, image: "${image}"`}}`)
+      .join(", ")}])`;
+  const arrive = (path: string) => act(async () => pictures.get(path)?.({ ok: true, dataUrl: "data:image/png;base64,AAAA" }));
+  const grid = () => container.querySelector<HTMLElement>('[role="radiogroup"]')!.style.gridTemplateColumns;
+  it("makes cards at least 20rem wide for 4:1 pictures, keeps 9rem for 4:3 photos and 12.5rem without pictures", async () => {
+    renderBlock("page", cards("wide-a.png", "wide-b.png"));
+    await arrive("wide-a.png");
+    await arrive("wide-b.png");
+    const [a, b] = [...container.querySelectorAll("img")];
+    decode(a!, 1200, 300);
+    decode(b!, 916, 244);
+    expect(grid()).toContain("min(20rem,");
+
+    act(() => root.render(null));
+    renderBlock("page", cards("photo-a.png", "photo-b.png"));
+    await arrive("photo-a.png");
+    await arrive("photo-b.png");
+    const photos = [...container.querySelectorAll("img")];
+    decode(photos[0]!, 800, 600);
+    decode(photos[1]!, 400, 300);
+    expect(grid()).toContain("min(9rem,");
+
+    act(() => root.render(null));
+    renderBlock("page", cards(null, null));
+    expect(grid()).toContain("min(12.5rem,");
+  });
+
+  it("keeps the dot and the zoom button out of the picture, the zoom button outside the radio", async () => {
+    renderBlock("page", cards("mock-a.png", "mock-b.png"));
+    await arrive("mock-a.png");
+    await arrive("mock-b.png");
+    for (const img of container.querySelectorAll("img")) decode(img, 916, 244);
+    const radio = container.querySelector<HTMLElement>('[role="radio"]')!;
+    const band = container.querySelector("img")!.parentElement!;
+    const dot = radio.querySelector<HTMLElement>('[class*="size-[18px]"]')!;
+    const zoom = container.querySelector<HTMLElement>('button[aria-label="View Option A full size"]')!;
+    expect(band.contains(dot)).toBe(false);
+    expect(dot.className).not.toContain("absolute");
+    expect(radio.contains(zoom)).toBe(false);
+    expect(band.contains(zoom)).toBe(false);
+    expect(zoom.classList.contains("absolute")).toBe(false);
+  });
+
+  it("floats the zoom button over the corner of 4:3 photos", async () => {
+    renderBlock("page", cards("photo-c.png", "photo-d.png"));
+    await arrive("photo-c.png");
+    await arrive("photo-d.png");
+    for (const img of container.querySelectorAll("img")) decode(img, 800, 600);
+    const zoom = container.querySelector<HTMLElement>('button[aria-label="View Option A full size"]')!;
+    expect(zoom.classList.contains("absolute")).toBe(true);
+    expect(zoom.classList.contains("left-2")).toBe(true);
+  });
+
+  it("shows the picture band at its remembered shape on the first frame of a remount", async () => {
+    renderBlock("page", cards("mock-c.png"));
+    await arrive("mock-c.png");
+    decode(container.querySelector("img")!, 1000, 250);
+    expect(shapeOf(container.querySelector("img")!.parentElement!)).toBe(4);
+    expect(container.querySelector("img")!.className).toContain("object-contain");
+
+    act(() => root.render(null));
+    renderBlock("page", cards("mock-c.png"));
+    expect(shapeOf(container.querySelector<HTMLElement>("[role=radiogroup] > div > span")!)).toBe(4);
   });
 });
 

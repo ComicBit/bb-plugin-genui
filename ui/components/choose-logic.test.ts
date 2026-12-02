@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   blankRow,
+  cardMinWidthRem,
   cardOptions,
   followUpPrompts,
   parseNumberInput,
@@ -23,6 +24,16 @@ describe("cardOptions", () => {
   it("skips options still streaming in and refuses a non-list", () => {
     expect(cardOptions([{}, { detail: "no value yet" }, null])).toEqual([]);
     expect(cardOptions("Oak")).toBeNull();
+  });
+});
+
+describe("cardMinWidthRem", () => {
+  it("is 5rem per unit of the widest shape, from 9rem to 20rem", () => {
+    expect([4 / 3, 1.8, 3, 4].map(cardMinWidthRem)).toEqual([9, 9, 15, 20]);
+  });
+
+  it("stops at 20rem for anything wider", () => {
+    expect(cardMinWidthRem(10)).toBe(20);
   });
 });
 
