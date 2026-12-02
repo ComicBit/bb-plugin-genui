@@ -1,0 +1,8 @@
+$layout = "editor"
+Card("Pick a layout for the dashboard", [Form([
+  OptionCards($layout, [
+    {value: "orders", title: "Orders first", detail: "Inbox on the left, Publish at the bottom right", image: "images/shot-dashboard.webp"},
+    {value: "editor", title: "Editor first", detail: "Pages on the left, Saved at the top right", image: "images/shot-editor.webp"},
+    {value: "billing", title: "Billing first", detail: "Plans on the left, the total at the top right", image: "images/shot-billing.webp"}
+  ], label: "Layout")
+])])

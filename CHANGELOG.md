@@ -8,6 +8,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 
 ### Fixed
 - Gallery shows a picture you give it (a path or an https URL) whole, at its own shape, between 3:4 and 4:1. Before, every picture was cropped to a 4:3 box, so a wide screenshot showed only its middle third. Found photos (`query`) keep the 4:3 crop.
+- OptionCards shows each option's picture whole, at its own shape, and gives cards of wide pictures more room (up to 20rem). Before, every picture was cropped to 4:3, and the selection dot and the full-size button covered its corner. Both now sit in the title row, below the picture.
 
 ## [0.3.2] - 2026-11-07
 

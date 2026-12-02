@@ -16,13 +16,13 @@ import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { resolveIconName } from "../icons";
 import { RenderNode } from "../render";
-import { CardDepthContext, NodeKeyContext, sentFor, useAnswers, useUiRuntime } from "../runtime";
+import { CardDepthContext, NodeKeyContext, sentFor, useAnswers, useUiRuntime, type ImageSize } from "../runtime";
 import { isBinding, list, nodes, optionalText, type Props } from "../values";
 import { actionIntent, sendEffect, type SendEffect } from "./action-logic";
-import { cardOptions, followUpPrompts, sameColor, swatchColors, togglePick, type CardOption } from "./choose-logic";
+import { cardMinWidthRem, cardOptions, followUpPrompts, sameColor, swatchColors, togglePick, zoomFitsTitleRow, type CardOption } from "./choose-logic";
 import { CheckMark, ErrorLine } from "./display";
 import { ActionHint, CAPTION, InMessageLine, SentLine, useClosedChoices } from "./inputs";
-import { useImageUrl, type ImageState } from "./media";
+import { useImageUrl, usePictureSizes, wholeAspect, type ImageState } from "./media";
 import { reducedMotion, RISE, useEntrance } from "./motion";
 import { ExpandButton, useGroupPicture, ViewerGroup } from "./viewer";
 
@@ -54,14 +54,23 @@ function useRovingRadios(pick: (index: number) => void) {
 
 // ── OptionCards ──────────────────────────────────────────────────────────────
 
-/** An option's picture, read like every image through the runtime (files and the https proxy). */
-function OptionPicture({ src, picture }: { src: string; picture: ImageState }) {
+function OptionPicture({
+  src,
+  picture,
+  aspect,
+  onDecoded,
+}: {
+  src: string;
+  picture: ImageState;
+  aspect: number;
+  onDecoded: (src: string, picture: HTMLImageElement) => void;
+}) {
   const [decoded, setDecoded] = useState<{ readonly url: string; readonly ok: boolean } | null>(null);
   const url = picture.status === "ready" ? picture.url : null;
   const result = url !== null && decoded?.url === url ? decoded : null;
   const failed = picture.status === "failed" ? picture.error : result?.ok === false ? `Couldn't load ${src}` : null;
   return (
-    <span className="relative block aspect-[4/3] w-full overflow-hidden bg-surface-recessed">
+    <span className="relative block w-full overflow-hidden rounded-t-[inherit] bg-surface-recessed" style={{ aspectRatio: aspect }}>
       {failed !== null ? (
         <span title={failed} className="absolute inset-0 flex items-center justify-center px-3 text-center text-xs text-muted-foreground">
           {picture.status === "failed" && picture.off ? "Web images are off" : "Image unavailable"}
@@ -75,10 +84,13 @@ function OptionPicture({ src, picture }: { src: string; picture: ImageState }) {
           alt=""
           decoding="async"
           draggable={false}
-          onLoad={() => setDecoded({ url, ok: true })}
+          onLoad={(event) => {
+            setDecoded({ url, ok: true });
+            onDecoded(src, event.currentTarget);
+          }}
           onError={() => setDecoded({ url, ok: false })}
           className={cn(
-            "absolute inset-0 size-full object-cover transition-opacity duration-300 motion-reduce:transition-none",
+            "absolute inset-0 size-full object-contain transition-opacity duration-300 motion-reduce:transition-none",
             result?.ok ? "opacity-100" : "opacity-0",
           )}
         />
@@ -87,8 +99,7 @@ function OptionPicture({ src, picture }: { src: string; picture: ImageState }) {
   );
 }
 
-/** The radio dot or checkbox tick of a tile; `onImage` floats it over a picture. */
-function SelectionMark({ checked, multiple, onImage }: { checked: boolean; multiple: boolean; onImage: boolean }) {
+function SelectionMark({ checked, multiple }: { checked: boolean; multiple: boolean }) {
   return (
     <span
       aria-hidden
@@ -96,8 +107,6 @@ function SelectionMark({ checked, multiple, onImage }: { checked: boolean; multi
         "flex size-[18px] shrink-0 items-center justify-center border transition-colors duration-150 motion-reduce:transition-none",
         multiple ? "rounded-[5px]" : "rounded-full",
         checked ? "border-transparent bg-primary text-primary-foreground" : "border-border bg-background",
-        onImage && "absolute right-2 top-2 shadow-[0_1px_3px_rgb(0_0_0/0.25)]",
-        onImage && !checked && "border-white/80 bg-black/20 backdrop-blur-sm",
       )}
     >
       {!checked ? null : multiple ? (
@@ -115,6 +124,9 @@ function OptionCard({
   checked,
   multiple,
   tabIndex,
+  size,
+  zoomInTitleRow,
+  onDecoded,
   onSelect,
 }: {
   option: CardOption;
@@ -122,6 +134,9 @@ function OptionCard({
   checked: boolean;
   multiple: boolean;
   tabIndex: number;
+  size: ImageSize | null;
+  zoomInTitleRow: boolean;
+  onDecoded: (src: string, picture: HTMLImageElement) => void;
   onSelect: () => void;
 }) {
   const rise = useEntrance<HTMLDivElement>(RISE);
@@ -131,43 +146,61 @@ function OptionCard({
     order,
     picture.status === "ready" ? { url: picture.url, alt: option.title, caption: option.detail === null ? option.title : `${option.title} · ${option.detail}` } : null,
   );
+  const aspect = wholeAspect(size);
+  const titleId = useId();
+  const detailId = useId();
   return (
-    // The tile is the option's radio, so the picture's own full-size button sits beside it, over its corner.
-    <div ref={rise} className="relative flex min-w-0 flex-col">
-      <button
-        type="button"
-        role={multiple ? "checkbox" : "radio"}
-        aria-checked={checked}
-        tabIndex={tabIndex}
-        onClick={onSelect}
-        className={cn(
-          "relative flex min-w-0 flex-1 cursor-pointer touch-manipulation flex-col overflow-hidden rounded-lg border bg-background text-left transition-[border-color,box-shadow,background-color] duration-150 motion-reduce:transition-none",
-          TILE_FOCUS,
-          checked
-            ? "border-primary shadow-[0_0_0_1px_var(--primary)]"
-            : "border-border hover:border-foreground/25 [@media(hover:hover)]:hover:bg-surface-recessed/50",
+    <div
+      ref={rise}
+      className={cn(
+        "relative flex min-w-0 flex-col rounded-lg border bg-background transition-[border-color,box-shadow,background-color] duration-150 motion-reduce:transition-none",
+        checked
+          ? "border-primary shadow-[0_0_0_1px_var(--primary)]"
+          : "border-border hover:border-foreground/25 [@media(hover:hover)]:hover:bg-surface-recessed/50",
+      )}
+    >
+      {option.image === null ? null : <OptionPicture src={option.image} picture={picture} aspect={aspect} onDecoded={onDecoded} />}
+      <div className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5">
+        {icon === null ? null : (
+          <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-recessed text-foreground">
+            <Icon name={icon} aria-hidden className="size-4" />
+          </span>
         )}
-      >
-        {option.image === null ? null : <OptionPicture src={option.image} picture={picture} />}
-        <span className="flex min-w-0 flex-1 items-start gap-2.5 px-3 py-2.5">
-          {icon === null ? null : (
-            <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-surface-recessed text-foreground">
-              <Icon name={icon} aria-hidden className="size-4" />
+        <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", icon !== null && "self-center")}>
+          <span id={titleId} className="text-sm font-medium leading-5 text-foreground [overflow-wrap:anywhere]">
+            {option.title}
+          </span>
+          {option.detail === null ? null : (
+            <span id={detailId} className="text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">
+              {option.detail}
             </span>
           )}
-          <span className={cn("flex min-w-0 flex-1 flex-col gap-0.5", icon !== null && "self-center")}>
-            <span className="text-sm font-medium leading-5 text-foreground [overflow-wrap:anywhere]">{option.title}</span>
-            {option.detail === null ? null : (
-              <span className="text-xs leading-4 text-muted-foreground [overflow-wrap:anywhere]">{option.detail}</span>
-            )}
-          </span>
-          {option.image === null ? <SelectionMark checked={checked} multiple={multiple} onImage={false} /> : null}
         </span>
-        {option.image === null ? null : <SelectionMark checked={checked} multiple={multiple} onImage />}
-      </button>
-      {option.image === null || picture.status !== "ready" ? null : (
-        <ExpandButton label={`View ${option.title} full size`} onOpen={view} className="left-2 top-2" />
-      )}
+        {option.image === null || picture.status !== "ready" ? null : (
+          // In narrow cards the title row has no room for it: it floats over the picture's corner instead.
+          <ExpandButton
+            label={`View ${option.title} full size`}
+            onOpen={view}
+            className={zoomInTitleRow ? "relative -my-[5px] shrink-0 pointer-coarse:-my-[7px]" : "left-2 top-2"}
+          />
+        )}
+        {/* The radio holds only the dot; its ::after covers the card, so the zoom button can sit beside it without a button inside a button (HTML forbids interactive content in a button). */}
+        <button
+          type="button"
+          role={multiple ? "checkbox" : "radio"}
+          aria-checked={checked}
+          aria-labelledby={titleId}
+          aria-describedby={option.detail === null ? undefined : detailId}
+          tabIndex={tabIndex}
+          onClick={onSelect}
+          className={cn(
+            "shrink-0 cursor-pointer touch-manipulation after:absolute after:inset-0 after:rounded-lg after:content-['']",
+            "focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring focus-visible:after:ring-offset-2 focus-visible:after:ring-offset-background",
+          )}
+        >
+          <SelectionMark checked={checked} multiple={multiple} />
+        </button>
+      </div>
     </div>
   );
 }
@@ -188,15 +221,17 @@ export function OptionCards({ props }: { props: Props }) {
   const { group, onKeyDown } = useRovingRadios((index) => {
     if (isBinding(binding) && !multiple) setValue(binding.name, values[index] ?? null);
   });
+  const { sizes, remember } = usePictureSizes(options.map((option) => option.image));
   if (!isBinding(binding)) return <ErrorLine message="OptionCards needs a $state binding" />;
   if (!Array.isArray(props.options)) return <ErrorLine message="OptionCards options must be a list" />;
   if (options.length === 0) return null;
   const label = optionalText(props.label);
   const selected = multiple ? -1 : values.findIndex((value) => value === binding.value);
   const pictured = options.some((option) => option.image !== null);
+  const widest = Math.max(...options.map((option, index) => (option.image === null ? 0 : wholeAspect(sizes[index] ?? null))));
   const grid: CSSProperties = {
     gridTemplateColumns: pictured
-      ? "repeat(auto-fill,minmax(min(9rem,100%),1fr))"
+      ? `repeat(auto-fill,minmax(min(${cardMinWidthRem(widest)}rem,100%),1fr))`
       : "repeat(auto-fit,minmax(min(12.5rem,100%),1fr))",
   };
   return (
@@ -226,6 +261,9 @@ export function OptionCards({ props }: { props: Props }) {
               multiple={multiple}
               // Roving focus for radios: Tab lands on the selected option, else the first.
               tabIndex={multiple || index === Math.max(0, selected) ? 0 : -1}
+              size={sizes[index] ?? null}
+              zoomInTitleRow={zoomFitsTitleRow(cardMinWidthRem(widest))}
+              onDecoded={remember}
               onSelect={() => setValue(binding.name, multiple ? togglePick(picked, option.value, values) : option.value)}
             />
           ))}

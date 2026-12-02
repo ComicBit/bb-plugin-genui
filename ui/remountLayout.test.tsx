@@ -301,6 +301,75 @@ describe("a Gallery picture", () => {
   });
 });
 
+describe("OptionCards pictures", () => {
+  const cards = (...images: (string | null)[]) =>
+    `$pick = "a"\nOptionCards($pick, [${images
+      .map((image, index) => `{value: "${"abc"[index]}", title: "Option ${"ABC"[index]}"${image === null ? "" : `, image: "${image}"`}}`)
+      .join(", ")}])`;
+  const arrive = (path: string) => act(async () => pictures.get(path)?.({ ok: true, dataUrl: "data:image/png;base64,AAAA" }));
+  const grid = () => container.querySelector<HTMLElement>('[role="radiogroup"]')!.style.gridTemplateColumns;
+  it("makes cards at least 20rem wide for 4:1 pictures, keeps 9rem for 4:3 photos and 12.5rem without pictures", async () => {
+    renderBlock("page", cards("wide-a.png", "wide-b.png"));
+    await arrive("wide-a.png");
+    await arrive("wide-b.png");
+    const [a, b] = [...container.querySelectorAll("img")];
+    decode(a!, 1200, 300);
+    decode(b!, 916, 244);
+    expect(grid()).toContain("min(20rem,");
+
+    act(() => root.render(null));
+    renderBlock("page", cards("photo-a.png", "photo-b.png"));
+    await arrive("photo-a.png");
+    await arrive("photo-b.png");
+    const photos = [...container.querySelectorAll("img")];
+    decode(photos[0]!, 800, 600);
+    decode(photos[1]!, 400, 300);
+    expect(grid()).toContain("min(9rem,");
+
+    act(() => root.render(null));
+    renderBlock("page", cards(null, null));
+    expect(grid()).toContain("min(12.5rem,");
+  });
+
+  it("keeps the dot and the zoom button out of the picture, the zoom button outside the radio", async () => {
+    renderBlock("page", cards("mock-a.png", "mock-b.png"));
+    await arrive("mock-a.png");
+    await arrive("mock-b.png");
+    for (const img of container.querySelectorAll("img")) decode(img, 916, 244);
+    const radio = container.querySelector<HTMLElement>('[role="radio"]')!;
+    const band = container.querySelector("img")!.parentElement!;
+    const dot = radio.querySelector<HTMLElement>('[class*="size-[18px]"]')!;
+    const zoom = container.querySelector<HTMLElement>('button[aria-label="View Option A full size"]')!;
+    expect(band.contains(dot)).toBe(false);
+    expect(dot.className).not.toContain("absolute");
+    expect(radio.contains(zoom)).toBe(false);
+    expect(band.contains(zoom)).toBe(false);
+    expect(zoom.classList.contains("absolute")).toBe(false);
+  });
+
+  it("floats the zoom button over the corner of 4:3 photos", async () => {
+    renderBlock("page", cards("photo-c.png", "photo-d.png"));
+    await arrive("photo-c.png");
+    await arrive("photo-d.png");
+    for (const img of container.querySelectorAll("img")) decode(img, 800, 600);
+    const zoom = container.querySelector<HTMLElement>('button[aria-label="View Option A full size"]')!;
+    expect(zoom.classList.contains("absolute")).toBe(true);
+    expect(zoom.classList.contains("left-2")).toBe(true);
+  });
+
+  it("shows the picture band at its remembered shape on the first frame of a remount", async () => {
+    renderBlock("page", cards("mock-c.png"));
+    await arrive("mock-c.png");
+    decode(container.querySelector("img")!, 1000, 250);
+    expect(shapeOf(container.querySelector("img")!.parentElement!)).toBe(4);
+    expect(container.querySelector("img")!.className).toContain("object-contain");
+
+    act(() => root.render(null));
+    renderBlock("page", cards("mock-c.png"));
+    expect(shapeOf(container.querySelector<HTMLElement>("[role=radiogroup] > div > span")!)).toBe(4);
+  });
+});
+
 describe("useSuperseded", () => {
   function Verdict({ threadId, messageId }: { threadId: string; messageId: string }) {
     return <output>{String(useSuperseded(threadId, messageId))}</output>;

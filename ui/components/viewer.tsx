@@ -780,7 +780,7 @@ export function useGroupPicture(order: number, picture: Viewable | null): (opene
   };
 }
 
-/** The open affordance on a picture that already does something when pressed (pins, a selection): an expand button at its corner. */
+/** The open affordance on a picture that already does something when pressed (pins, a selection): an expand button. */
 export function ExpandButton({ label, onOpen, className }: { label: string; onOpen: (opener: HTMLButtonElement) => void; className?: string }) {
   return (
     <button

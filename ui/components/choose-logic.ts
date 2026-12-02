@@ -6,6 +6,21 @@ import { isObject, isScalar, list, text } from "../values";
 
 // ── OptionCards ──────────────────────────────────────────────────────────────
 
+const CARD_MIN_REM = 9;
+const CARD_MAX_REM = 20;
+const CARD_REM_PER_ASPECT = 5;
+const ZOOM_IN_TITLE_ROW_MIN_REM = 12;
+
+/** The least width of a picture card, in rem: 5rem per unit of the widest picture's shape, kept between 9rem and 20rem. */
+export function cardMinWidthRem(widestAspect: number): number {
+  return Math.min(CARD_MAX_REM, Math.max(CARD_MIN_REM, widestAspect * CARD_REM_PER_ASPECT));
+}
+
+/** Whether cards this narrow still have room in the title row for the zoom button beside the dot. */
+export function zoomFitsTitleRow(cardMinRem: number): boolean {
+  return cardMinRem >= ZOOM_IN_TITLE_ROW_MIN_REM;
+}
+
 export interface CardOption {
   readonly value: Scalar;
   readonly title: string;
