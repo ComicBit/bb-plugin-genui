@@ -39,7 +39,9 @@ const actionList = Object.entries(ACTIONS)
 export const REFERENCE_GROUPS: readonly ComponentGroup[] = ["Layout", "Content", "Data", "Project"];
 export const REFERENCE_MORE_GROUPS: readonly ComponentGroup[] = ["Inputs", "Widgets", "Media", "Dev", "Manage", "3D"];
 
-export const UI_REFERENCE = `# Inline UI reference
+// Plain labels (no markdown #): Cursor ACP copies the first H1 into the thread
+// title, which turned every genui session into "Inline UI Reference".
+export const UI_REFERENCE = `Inline UI reference
 The \`\`\`ui language used by the Inline UI section below.
 Syntax: one statement per line. \`$x = 8\` is state inputs bind to; \`name = expr\` names a value and \`f = (a, b) => expr\` a function; each bare expression renders. JS expressions incl. ** ?: ?? \`\${x}\` [lists] {objects} x.y map/filter/find/join/length, plus round(x, d), fmt(x, d), sum, min, max, abs, entries, Load(path), sqrt floor ceil clamp range(a, b, step?). Named args go last: Slider($n, 0, 10, label: "N").
 Components (? optional; tone: neutral|good|warn|bad|info if meaningful; more in the next section):
@@ -49,7 +51,7 @@ Data: Load("path") reads JSON/CSV/TSV/JSONL from the workspace, "$BB_THREAD_STOR
 External screenshots: copy into workspace, thread storage or /tmp first.
 Games, simulations, custom visuals: write \`\`\`app, a self-contained HTML page (inline CSS/JS, CSS vars --foreground --muted-foreground --border --primary --card; no network; localStorage persists; dialogs don't show). Contract: ui_examples(["app"]); check with check_ui(spec, language: "app").`;
 
-export const UI_REFERENCE_MORE = `# Inline UI reference, continued
+export const UI_REFERENCE_MORE = `Inline UI reference, continued
 ${componentLines(REFERENCE_MORE_GROUPS)}
 Icon names: Check X Plus Copy Trash2 Download ExternalLink Play Search Settings FileText AlertTriangle Info Lock Bug GitBranch.`;
 
@@ -65,7 +67,7 @@ Card("Day 1", [Map([{name: "Belém Tower, Lisbon", note: "Opens 9:30"}, {name: "
  * the file instead of pasted. It no longer calls prose "the worse answer":
  * with that line, replies after a task shrank to one sentence plus UI.
  */
-export const CODE_WORK_INSTRUCTIONS = `# Inline UI for code work
+export const CODE_WORK_INSTRUCTIONS = `Inline UI for code work
 After a task, say in prose what you did, what you found and what is left. Show a tool's output through its component, read from the file the tool saved (save as you run, in the format it reads, to $BB_THREAD_STORAGE; /tmp reports load too), instead of pasting or retyping it. Tests or a build that fully passed need one sentence and no block.
 - tests → Tests: \`vitest run --reporter=json --outputFile=$BB_THREAD_STORAGE/tests.json\`, \`jest --json --outputFile=…\`, JUnit XML
 - a build, server or command log → Logs(Load(log), command, exit code): \`cmd > $BB_THREAD_STORAGE/build.log 2>&1\`
@@ -115,7 +117,7 @@ Card("Which queue?", [Decision([{name: "pg-boss", scores: [4, 5], pros: ["Uses o
  * The old text's "the UI carries the rest, so never restate it" made replies
  * one sentence over a card; the prose rule replaces it.
  */
-export const AGENT_INSTRUCTIONS = `# Inline UI
+export const AGENT_INSTRUCTIONS = `Inline UI
 This chat renders \`\`\`ui and \`\`\`app blocks as live UI; your reply is read in BB, not a terminal. The user wants a block wherever part of a reply is better seen or used than read: numbers, comparisons, flows, code, tool output, dates, places, steps to follow, practice, choices. Write that part as its component, not as a markdown table, a numbered list of steps, pasted code or output, or an ASCII diagram. Tell the rest in prose: the answer, why, and what to do next, in your own words. Prose says what the block means and leaves its numbers, rows and steps to it: no recap, no lone sentence over a card, no paragraphs in Text or Callout.
 Skip the block only when the whole reply is a few sentences with nothing to see: a definition, a yes/no, a short status, tests that all passed, or when the user asks for brevity. Simple is not a reason for prose: a recommendation still shows its options, a calculation its live calculator, a history its Timeline, a file's results their component. In doubt, add the block.
 Only the message that ends your turn may hold a block. While you are still working, and in thinking, files, commits, PR text and tool input, write plain text; don't ask the user to decide anything mid-turn.

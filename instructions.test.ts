@@ -27,6 +27,20 @@ describe("agent instructions", () => {
     expect(AGENT_INSTRUCTIONS_WEB_OFF).not.toContain("Map(");
   });
 
+  // Cursor ACP copies the first markdown H1 from session instructions into the
+  // BB thread title; keep section labels as plain text so titles stay on-task.
+  it("do not open with a markdown heading Cursor ACP would copy as the thread title", () => {
+    for (const section of [
+      UI_REFERENCE,
+      UI_REFERENCE_MORE,
+      CODE_WORK_INSTRUCTIONS,
+      AGENT_INSTRUCTIONS,
+      AGENT_INSTRUCTIONS_WEB_OFF,
+    ]) {
+      expect(section.split("\n", 1)[0]).not.toMatch(/^#\s/);
+    }
+  });
+
   // The Evidence group's signatures ride on the code-work section, which every session that gets the references also gets.
   it("list every component and action the parser accepts", () => {
     const reference = `${UI_REFERENCE}\n${UI_REFERENCE_MORE}\n${CODE_WORK_INSTRUCTIONS}`;
