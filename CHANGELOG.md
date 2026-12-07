@@ -4,6 +4,11 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-07
+
+### Fixed
+- Agent instruction sections no longer start with markdown `#` headings. Cursor ACP was copying the first H1 (`Inline UI Reference`) into every new thread title; labels are plain text so session titles follow the user's task again.
+
 ## [0.3.2] - 2026-11-07
 
 ### Fixed
