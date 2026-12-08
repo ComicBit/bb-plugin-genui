@@ -27,6 +27,7 @@ import { toast } from "sonner";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Size } from "../../core/compare";
+import { useHideNativeBrowser } from "../browserDimming";
 import { usePaneBounds } from "../paneBounds";
 import { useUiRuntime } from "../runtime";
 import { EASE_OUT_EXPO, reducedMotion, useMotionScope } from "./motion";
@@ -489,6 +490,7 @@ export function FullScreen({
   // Stays where the view was opened from, so the view finds the pane around it.
   const anchor = useRef<HTMLSpanElement>(null);
   const bounds = usePaneBounds(anchor, true);
+  useHideNativeBrowser();
 
   useLayoutEffect(() => {
     close.current?.focus();
