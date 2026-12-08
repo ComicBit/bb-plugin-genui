@@ -96,9 +96,9 @@ function hintOnFocus(button: HTMLElement): string | null {
   return hint;
 }
 
-function renderButton(props: Props, target?: AnswerTarget): HTMLButtonElement {
+function renderButton(props: Props, target?: AnswerTarget): HTMLElement {
   render(<Button props={props} />, target);
-  return container.querySelector("button")!;
+  return container.querySelector<HTMLElement>("a[href], button")!;
 }
 
 describe("Button", () => {
@@ -130,14 +130,21 @@ describe("Button", () => {
     expect(hintOnFocus(button)).toBe(`Add “${label}” to your message`);
   });
 
-  it("keeps the spec's icon in front and the action's glyph at the end", () => {
+  it("keeps the spec's icon in front and the action's glyph at the end", async () => {
     const pr = renderButton({ label: "Open the PR", action: [send("Open a PR for this branch")], icon: "git-pull-request" });
     expect(face(pr)).toBe("[GitPullRequest] Open the PR [Sent]");
     expect(hintOnFocus(pr)).toBe("Add “Open a PR for this branch” to your message");
 
     const notes = renderButton({ label: "Release notes", action: [open("https://github.com/vitest-dev/vitest/releases")], icon: "github" });
+    expect(notes.tagName).toBe("A");
+    expect(notes.getAttribute("href")).toBe("https://github.com/vitest-dev/vitest/releases");
     expect(face(notes)).toBe("[Github] Release notes [ExternalLink]");
     expect(hintOnFocus(notes)).toBe("Open https://github.com/vitest-dev/vitest/releases");
+
+    const copyBtn = container.querySelector<HTMLButtonElement>('button[aria-label="Copy link"]')!;
+    expect(copyBtn).not.toBeNull();
+    await act(async () => copyBtn.click());
+    expect(run).toHaveBeenCalledWith([copy("https://github.com/vitest-dev/vitest/releases")]);
   });
 
   it("draws an action's glyph given as the icon once, at the end, and never for another action", () => {
@@ -195,13 +202,16 @@ describe("List rows", () => {
         }}
       />,
     );
-    const rows = [...container.querySelectorAll("button")];
+    const rows = [...container.querySelectorAll<HTMLElement>('li > button, li a[href]')];
     expect(rows.map((row) => row.querySelector("[data-icon]")?.getAttribute("data-icon"))).toEqual([
       "Sent",
       "ExternalLink",
       "ChevronRight",
     ]);
     expect(rows.map(hintOnFocus)).toEqual(["Add to your message", "Open https://github.com/vitest-dev/vitest/releases", null]);
+    expect(rows[1]!.tagName).toBe("A");
+    expect(rows[1]!.getAttribute("href")).toBe("https://github.com/vitest-dev/vitest/releases");
+    expect(container.querySelector('li button[aria-label="Copy link"]')).not.toBeNull();
   });
 
   it("draw an action's glyph given as a row's icon once, at the end, and keep it on a row that doesn't act", () => {
@@ -222,7 +232,7 @@ describe("List rows", () => {
 
   it("put the hint at the row's end, where it lets clicks through to the row above", () => {
     render(<List props={{ items: [{ title: "Release notes", action: open("https://example.com/notes") }] }} />);
-    const row = container.querySelector("button")!;
+    const row = container.querySelector<HTMLElement>("li a[href]")!;
     act(() => {
       document.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab" }));
       row.focus();

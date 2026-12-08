@@ -43,7 +43,7 @@ import { formatNumber, TONE_DOT, TONE_PILL, TONE_TEXT, type Props, type Tone } f
 import { actionIntent } from "./action-logic";
 import { CHAR_WIDTH, useWidth } from "./chartKit";
 import { ErrorLine } from "./display";
-import { ActionHint, FOCUS_RING } from "./inputs";
+import { ActionHint, CopyUrlButton, FOCUS_RING } from "./inputs";
 import { CHART_DRAW_MS, EASE_OUT_EXPO, FADE, RISE, useEntrance, type Entrance } from "./motion";
 import { QuietLine, ShowAll } from "./projectKit";
 
@@ -345,11 +345,23 @@ function Card({ card, today, open, onToggle }: { card: BoardCard; today: number;
   if (card.url !== null) {
     const url = card.url;
     content = (
-      <ActionHint hint={actionIntent([{ kind: "action", type: "openUrl", url }]).hint}>
-        <button type="button" className={interactive} onClick={() => openUrl(url)}>
-          {body}
-        </button>
-      </ActionHint>
+      <div className="relative min-w-0">
+        <ActionHint hint={actionIntent([{ kind: "action", type: "openUrl", url }]).hint}>
+          <a
+            href={url}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(interactive, "pr-8 no-underline")}
+            onClick={(event) => {
+              event.preventDefault();
+              openUrl(url);
+            }}
+          >
+            {body}
+          </a>
+        </ActionHint>
+        <CopyUrlButton url={url} compact className="absolute right-1.5 top-1.5" />
+      </div>
     );
   } else if (card.detail !== null) {
     content = (

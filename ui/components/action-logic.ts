@@ -98,6 +98,17 @@ export function openableLink(url: string): URL | null {
   return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed : null;
 }
 
+/** The first openable http(s) URL carried by `actions`, or null. */
+export function openableActionUrl(actions: readonly Action[]): URL | null {
+  for (const action of actions) {
+    if (action.type === "openUrl") {
+      const url = openableLink(action.url);
+      if (url !== null) return url;
+    }
+  }
+  return null;
+}
+
 /**
  * Where a quoted text breaks a line, the next one is indented, so no line of
  * a sent or copied text reads as another action's (CSS keeps an em space at

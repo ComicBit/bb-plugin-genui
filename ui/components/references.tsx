@@ -33,7 +33,7 @@ import { actionIntent } from "./action-logic";
 import { KeyValue } from "./content";
 import { keyValuePairs } from "./content-model";
 import { ErrorLine } from "./display";
-import { ActionHint, CAPTION, FOCUS_RING } from "./inputs";
+import { ActionHint, CAPTION, CopyUrlButton, FOCUS_RING } from "./inputs";
 import { decodedSize, useHeightHold, useReadImage } from "./media";
 import { FADE, reducedMotion, RISE, SMOOTH_HEIGHT_CLASS, useEntrance, useSmoothHeight } from "./motion";
 import {
@@ -343,11 +343,22 @@ export function Entity({ props }: { props: Props }) {
               </DialogHeader>
               {facts.length === 0 ? null : <KeyValue props={{ pairs: props.facts ?? null }} />}
               {link === null ? null : (
-                <DialogFooter>
+                <DialogFooter className="flex-row items-center justify-end gap-1.5">
+                  <CopyUrlButton url={link.href} />
                   <ActionHint hint={actionIntent([{ kind: "action", type: "openUrl", url: link.href }]).hint}>
-                    <BaseButton type="button" size="sm" onClick={() => openUrl(link.href)} className="min-w-0">
-                      <span className="truncate">Open {domainOf(link)}</span>
-                      <Icon name="ExternalLink" aria-hidden />
+                    <BaseButton asChild size="sm" className="min-w-0 no-underline">
+                      <a
+                        href={link.href}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        onClick={(event) => {
+                          event.preventDefault();
+                          openUrl(link.href);
+                        }}
+                      >
+                        <span className="truncate">Open {domainOf(link)}</span>
+                        <Icon name="ExternalLink" aria-hidden />
+                      </a>
                     </BaseButton>
                   </ActionHint>
                 </DialogFooter>

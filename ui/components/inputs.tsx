@@ -17,7 +17,7 @@ import {
   text,
   type Props,
 } from "../values";
-import { ACTION_GLYPHS, actionIntent, sendEffect } from "./action-logic";
+import { ACTION_GLYPHS, actionIntent, openableActionUrl, sendEffect } from "./action-logic";
 import { CheckMark, ErrorLine } from "./display";
 // fields.tsx imports this module's field styles; Radio is only used at render time, so the cycle is safe.
 import { Radio } from "./fields";
@@ -370,43 +370,130 @@ function ButtonView({ props }: { props: Props }) {
   const named = props.icon === undefined ? null : resolveIconName(text(props.icon));
   const icon = pressed ? "Check" : named === null || ACTION_GLYPHS.has(named) ? null : named;
   const others = actions.filter((action) => action.type !== "send");
+  const linkUrl = openableActionUrl(others);
+  const disabled = running || (!picks && others.length === 0);
+  const activate = async () => {
+    setRunning(true);
+    try {
+      if (!picks) await run(others);
+      else {
+        if (!pressed && others.length > 0) await run(others);
+        choice.toggle(answers.join("\n"));
+      }
+    } finally {
+      setRunning(false);
+    }
+  };
+  const buttonClass = cn(
+    "w-fit max-w-full gap-1.5 text-[13px]",
+    !filled && "bg-background text-foreground",
+    pressed && "ring-2 ring-[var(--color-timeline-accent,var(--primary))] ring-offset-1 ring-offset-background",
+    pressed && !filled && "border-transparent bg-surface-recessed",
+    destructive &&
+      "border-destructive/40 text-destructive hover:bg-destructive/8 hover:text-destructive focus-visible:ring-destructive/60",
+  );
+  const buttonContent = (
+    <>
+      {icon === null ? null : <Icon name={icon} aria-hidden className="size-3.5 shrink-0" />}
+      <span ref={labelRef} className="truncate">
+        {label}
+      </span>
+      {glyph === null ? null : <ActionGlyph name={glyph} />}
+    </>
+  );
+  if (linkUrl !== null) {
+    return (
+      <span className="inline-flex max-w-full items-center gap-1">
+        <ActionHint hint={hint}>
+          <BaseButton
+            asChild
+            size="sm"
+            variant={filled ? "default" : "outline"}
+            className={cn(buttonClass, "no-underline", disabled && "pointer-events-none opacity-50")}
+          >
+            <a
+              href={linkUrl.href}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-disabled={disabled || undefined}
+              aria-busy={running || undefined}
+              aria-pressed={picks ? pressed : undefined}
+              onPointerEnter={measure}
+              onFocus={measure}
+              onClick={(event) => {
+                event.preventDefault();
+                if (!disabled) void activate();
+              }}
+            >
+              {buttonContent}
+            </a>
+          </BaseButton>
+        </ActionHint>
+        <CopyUrlButton url={linkUrl.href} />
+      </span>
+    );
+  }
   return (
     <ActionHint hint={hint}>
       <BaseButton
         type="button"
         size="sm"
         variant={filled ? "default" : "outline"}
-        disabled={running || (!picks && others.length === 0)}
+        disabled={disabled}
         aria-busy={running || undefined}
         aria-pressed={picks ? pressed : undefined}
         onPointerEnter={measure}
         onFocus={measure}
-        onClick={async () => {
-          setRunning(true);
-          try {
-            if (!picks) await run(others);
-            else {
-              if (!pressed && others.length > 0) await run(others);
-              choice.toggle(answers.join("\n"));
-            }
-          } finally {
-            setRunning(false);
-          }
+        onClick={() => void activate()}
+        className={buttonClass}
+      >
+        {buttonContent}
+      </BaseButton>
+    </ActionHint>
+  );
+}
+
+/** Compact icon button that copies `url` to the clipboard, paired beside OpenUrl controls. */
+export function CopyUrlButton({
+  url,
+  compact = false,
+  className,
+}: {
+  url: string;
+  /** Smaller icon button for inline rows, cards and detail strips. */
+  compact?: boolean;
+  className?: string;
+}) {
+  const { run } = useUiRuntime();
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(
+    () => () => {
+      if (timer.current !== null) clearTimeout(timer.current);
+    },
+    [],
+  );
+  return (
+    <ActionHint hint={copied ? "Copied link" : "Copy link"}>
+      <BaseButton
+        type="button"
+        size="sm"
+        variant={compact ? "ghost" : "outline"}
+        aria-label="Copy link"
+        onClick={async (event) => {
+          event.stopPropagation();
+          await run([{ kind: "action", type: "copy", text: url }]);
+          setCopied(true);
+          if (timer.current !== null) clearTimeout(timer.current);
+          timer.current = setTimeout(() => setCopied(false), 1500);
         }}
         className={cn(
-          "w-fit max-w-full gap-1.5 text-[13px]",
-          !filled && "bg-background text-foreground",
-          pressed && "ring-2 ring-[var(--color-timeline-accent,var(--primary))] ring-offset-1 ring-offset-background",
-          pressed && !filled && "border-transparent bg-surface-recessed",
-          destructive &&
-            "border-destructive/40 text-destructive hover:bg-destructive/8 hover:text-destructive focus-visible:ring-destructive/60",
+          "shrink-0 p-0 text-muted-foreground hover:text-foreground",
+          compact ? "size-7" : "size-8 bg-background",
+          className,
         )}
       >
-        {icon === null ? null : <Icon name={icon} aria-hidden className="size-3.5 shrink-0" />}
-        <span ref={labelRef} className="truncate">
-          {label}
-        </span>
-        {glyph === null ? null : <ActionGlyph name={glyph} />}
+        <Icon name={copied ? "Check" : "Copy"} aria-hidden className="size-3.5" />
       </BaseButton>
     </ActionHint>
   );
