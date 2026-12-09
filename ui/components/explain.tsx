@@ -10,7 +10,7 @@ import { resolveIconName } from "../icons";
 import { RenderNode } from "../render";
 import { NodeKeyContext, questionClosed, sentFor, useAnswers, useUiRuntime } from "../runtime";
 import { ACCENT, isNode, list, TONE_DOT, TONE_PILL, TONE_TEXT, type Props } from "../values";
-import { ACTION_GLYPHS, actionIntent, sendEffect } from "./action-logic";
+import { ACTION_GLYPHS, actionIntent, openableActionUrl, sendEffect } from "./action-logic";
 import { Code } from "./code";
 import { CheckMark, ErrorLine } from "./display";
 import {
@@ -37,7 +37,7 @@ import {
   type Month,
   type WalkthroughStep,
 } from "./explain-logic";
-import { ActionHint, CAPTION, FOCUS_RING, InMessageLine } from "./inputs";
+import { ActionHint, CAPTION, CopyUrlButton, FOCUS_RING, InMessageLine } from "./inputs";
 import { FADE, RISE, SMOOTH_HEIGHT_CLASS, useEntrance, useSmoothHeight } from "./motion";
 
 /** Outline buttons sit on the page color, as inputs.tsx's quiet buttons do. */
@@ -343,35 +343,61 @@ function ListItem({ row, leading, choice }: { row: ListRow; leading: Leading; ch
     </>
   );
 
+  const linkUrl = interactive ? openableActionUrl(others) : null;
+  const activate = async () => {
+    setRunning(true);
+    try {
+      // A reply row stages its answer; what else it does (a link, a Set) runs when it is picked.
+      if (!pressed && others.length > 0) await run(others);
+      if (replies) choice.pick(sends.join("\n"));
+    } finally {
+      setRunning(false);
+    }
+  };
+  const rowClassName = cn(
+    // The hover wash bleeds past the text column with shadows, which take no layout space.
+    "group/row flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md py-2.5 text-left transition-[background-color,box-shadow] duration-150 hover:bg-state-hover hover:shadow-[-0.5rem_0_0_var(--state-hover),0.5rem_0_0_var(--state-hover)] disabled:cursor-default disabled:opacity-60",
+    pressed && "bg-state-hover shadow-[-0.5rem_0_0_var(--state-hover),0.5rem_0_0_var(--state-hover)]",
+    FOCUS_RING,
+  );
+
   return (
     <li ref={rise} className="min-w-0 border-b border-border/60 last:border-b-0">
       {interactive ? (
-        <ActionHint hint={hint} align="end">
-          <button
-            type="button"
-            disabled={running}
-            aria-busy={running || undefined}
-            aria-pressed={replies ? pressed : undefined}
-            onClick={async () => {
-              setRunning(true);
-              try {
-                // A reply row stages its answer; what else it does (a link, a Set) runs when it is picked.
-                if (!pressed && others.length > 0) await run(others);
-                if (replies) choice.pick(sends.join("\n"));
-              } finally {
-                setRunning(false);
-              }
-            }}
-            className={cn(
-              // The hover wash bleeds past the text column with shadows, which take no layout space.
-              "group/row flex w-full min-w-0 cursor-pointer items-center gap-3 rounded-md py-2.5 text-left transition-[background-color,box-shadow] duration-150 hover:bg-state-hover hover:shadow-[-0.5rem_0_0_var(--state-hover),0.5rem_0_0_var(--state-hover)] disabled:cursor-default disabled:opacity-60",
-              pressed && "bg-state-hover shadow-[-0.5rem_0_0_var(--state-hover),0.5rem_0_0_var(--state-hover)]",
-              FOCUS_RING,
-            )}
-          >
-            {content}
-          </button>
-        </ActionHint>
+        linkUrl !== null ? (
+          <div className="flex min-w-0 items-center gap-1">
+            <ActionHint hint={hint} align="end">
+              <a
+                href={linkUrl.href}
+                target="_blank"
+                rel="noopener noreferrer"
+                aria-busy={running || undefined}
+                aria-pressed={replies ? pressed : undefined}
+                onClick={(event) => {
+                  event.preventDefault();
+                  if (!running) void activate();
+                }}
+                className={cn(rowClassName, "flex-1 no-underline", running && "pointer-events-none opacity-60")}
+              >
+                {content}
+              </a>
+            </ActionHint>
+            <CopyUrlButton url={linkUrl.href} compact />
+          </div>
+        ) : (
+          <ActionHint hint={hint} align="end">
+            <button
+              type="button"
+              disabled={running}
+              aria-busy={running || undefined}
+              aria-pressed={replies ? pressed : undefined}
+              onClick={() => void activate()}
+              className={rowClassName}
+            >
+              {content}
+            </button>
+          </ActionHint>
+        )
       ) : (
         <div className="flex min-w-0 items-center gap-3 py-2.5">{content}</div>
       )}
