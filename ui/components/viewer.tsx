@@ -310,22 +310,29 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
     };
 
     // iOS sends these with its touches (the touch pinch zooms); desktop Safari only these.
+    // Whether the pinch is ours is settled where it starts: one that returns to fit over a gutter carries on.
     const onGestureStart = (event: Event) => {
-      if (!takes(event.target)) return;
+      if (!takes(event.target)) {
+        safari = null;
+        return;
+      }
       event.preventDefault();
       safari = gesture === null ? { start: view.current, scale: (event as GestureEvent).scale || 1 } : null;
     };
     const onGestureChange = (event: Event) => {
-      if (!takes(event.target)) return;
+      if (safari === null || gesture !== null) return;
       event.preventDefault();
       const box = latest.current.measure();
-      if (safari === null || gesture !== null || box === null) return;
+      if (box === null) return;
       const { scale, clientX, clientY } = event as GestureEvent;
       show(zoomAround(safari.start, scale / safari.scale, local(box, { x: clientX, y: clientY }), box.pane, box.content), box);
     };
+    const onGestureEnd = (event: Event) => {
+      if (safari !== null) event.preventDefault();
+      safari = null;
+    };
 
     const touch = { passive: false } as const;
-    for (const [name, value] of Object.entries(NO_BB_SWIPE)) surface.setAttribute(name, value);
     surface.addEventListener("touchstart", onTouchStart, touch);
     surface.addEventListener("touchmove", onTouchMove, touch);
     surface.addEventListener("touchend", onTouchEnd);
@@ -339,6 +346,7 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
     surface.addEventListener("wheel", onWheel, touch);
     surface.addEventListener("gesturestart", onGestureStart, touch);
     surface.addEventListener("gesturechange", onGestureChange, touch);
+    surface.addEventListener("gestureend", onGestureEnd, touch);
     return () => {
       surface.removeEventListener("touchstart", onTouchStart);
       surface.removeEventListener("touchmove", onTouchMove);
@@ -353,9 +361,20 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
       surface.removeEventListener("wheel", onWheel);
       surface.removeEventListener("gesturestart", onGestureStart);
       surface.removeEventListener("gesturechange", onGestureChange);
-      for (const name of Object.keys(NO_BB_SWIPE)) surface.removeAttribute(name);
+      surface.removeEventListener("gestureend", onGestureEnd);
     };
   }, [surface, show]);
+
+  // Only where a gesture may start: fitted, the gutters around the fitted area keep BB's panel swipes.
+  const fittedArea = options.fittedArea;
+  useEffect(() => {
+    if (surface === null) return;
+    const holder = zoomed ? surface : (fittedArea ?? surface);
+    for (const [name, value] of Object.entries(NO_BB_SWIPE)) holder.setAttribute(name, value);
+    return () => {
+      for (const name of Object.keys(NO_BB_SWIPE)) holder.removeAttribute(name);
+    };
+  }, [surface, fittedArea, zoomed]);
 
   return { zoomed, zoomBy, reset, redraw };
 }

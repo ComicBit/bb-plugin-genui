@@ -251,6 +251,46 @@ describe("Image", () => {
       expect(surface().style.touchAction).toBe("");
     });
 
+    it("keeps BB's panel swipes off only where a gesture may start", () => {
+      const frame = picture().parentElement!;
+      const held = (element: Element) => ["data-no-sidebar-swipe", "data-no-secondary-panel-swipe"].map((name) => element.hasAttribute(name));
+      expect(held(frame)).toEqual([true, true]);
+      expect(held(surface())).toEqual([false, false]);
+
+      press("Zoom in");
+      expect(held(surface())).toEqual([true, true]);
+      expect(held(frame)).toEqual([false, false]);
+
+      press("Reset zoom");
+      expect(held(frame)).toEqual([true, true]);
+      expect(held(surface())).toEqual([false, false]);
+    });
+
+    it("keeps a Safari pinch that starts on the picture until it ends, and none that starts in a gutter", () => {
+      const gesture = (target: Element, type: string, scale: number, clientX = 320, clientY = 180) => {
+        const event = Object.assign(new Event(type, { bubbles: true, cancelable: true }), { scale, clientX, clientY });
+        act(() => {
+          target.dispatchEvent(event);
+        });
+        return event;
+      };
+      expect(gesture(picture(), "gesturestart", 1).defaultPrevented).toBe(true);
+      gesture(picture(), "gesturechange", 2);
+      expect(picture().style.transform).toMatch(/scale\(2\)/);
+      // Back to fit with the fingers over a gutter, then out again: still this pinch.
+      gesture(surface(), "gesturechange", 1, 5, 5);
+      expect(picture().style.transform).not.toMatch(/scale\(2\)/);
+      expect(gesture(surface(), "gesturechange", 1.5, 5, 5).defaultPrevented).toBe(true);
+      expect(picture().style.transform).toMatch(/scale\(1\.5\)/);
+      expect(gesture(surface(), "gestureend", 1.5, 5, 5).defaultPrevented).toBe(true);
+
+      press("Reset zoom");
+      expect(gesture(surface(), "gesturestart", 1, 5, 5).defaultPrevented).toBe(false);
+      expect(gesture(picture(), "gesturechange", 2).defaultPrevented).toBe(false);
+      expect(picture().style.transform).not.toMatch(/scale\((?!1\))/);
+      expect(gesture(picture(), "gestureend", 2).defaultPrevented).toBe(false);
+    });
+
     it("draws the zoomed picture again when only the surface resizes", () => {
       resize(SQUARE, { width: 1000, height: 360 });
       press("Zoom in");
