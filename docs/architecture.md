@@ -494,9 +494,11 @@ or, where pressing it already does something (Hotspots' pins, an option
 card's selection, an Entity card's detail, Compare's wipe), an expand button
 at its corner (Compare's in its zoom controls). An Image instead zooms in
 place, through the viewer's `usePanZoom`: a pinch, ⌘/Ctrl + scroll or a
-double click on the picture zooms it, a drag or scroll pans it while zoomed
-(until an edge), and a plain scroll over a fitted picture or the gutters
-beside a narrow picture still scrolls the thread.
+double click on the picture zooms it, and a drag or scroll pans it while
+zoomed (until an edge). Zoomed, the picture spreads across the surface's
+whole width, gutters included, and the whole surface takes the gestures;
+fitted, only the picture does, so a plain scroll over a fitted picture or
+the gutters beside a narrow picture still scrolls the thread.
 Its toolbar (zoom out, zoom in, fit, and the expand button that opens the
 viewer) floats at the surface's top-right corner, or sits in a row below a
 picture too small to hold it. The viewer fits the picture,

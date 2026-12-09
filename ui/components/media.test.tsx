@@ -2,9 +2,10 @@
 // An Image in the thread: as tall as the window allows, zoomed and panned in
 // place, and full screen only when asked for.
 import { act } from "react";
+import type { Size } from "../../core/compare";
 import { createRoot, type Root } from "react-dom/client";
 import type * as PluginSdkApp from "@get-bb/plugin-sdk/app";
-import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { UiRuntimeContext, type ImageLoader, type UiRuntime } from "../runtime";
 import { Image } from "./media";
 
@@ -43,8 +44,8 @@ const runtime: UiRuntime = {
 
 let container: HTMLDivElement;
 let root: Root;
-let width: MockInstance<() => number>;
-let height: MockInstance<() => number>;
+/** The layout the browser gives the surface and the frame centred in it. */
+let layout: { surface: Size; frame: Size };
 const observers = new Set<() => void>();
 
 beforeEach(() => {
@@ -63,9 +64,25 @@ beforeEach(() => {
       }
     },
   );
-  width = vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(FRAME.width);
-  height = vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockReturnValue(FRAME.height);
-  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, FRAME.width, FRAME.height));
+  layout = { surface: FRAME, frame: FRAME };
+  const isSurface = (element: HTMLElement) => element.classList.contains("bg-surface-recessed");
+  const box = (element: HTMLElement) => (isSurface(element) ? layout.surface : layout.frame);
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockImplementation(function (this: HTMLElement) {
+    return box(this).width;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetHeight", "get").mockImplementation(function (this: HTMLElement) {
+    return box(this).height;
+  });
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockImplementation(function (this: Element) {
+    return this instanceof HTMLElement ? box(this).width : 0;
+  });
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockImplementation(function (this: Element) {
+    return this instanceof HTMLElement ? box(this).height : 0;
+  });
+  vi.spyOn(HTMLElement.prototype, "offsetLeft", "get").mockImplementation(function (this: HTMLElement) {
+    return isSurface(this) ? 0 : (layout.surface.width - layout.frame.width) / 2;
+  });
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(() => new DOMRect(0, 0, layout.surface.width, layout.surface.height));
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);
@@ -87,10 +104,9 @@ const decode = (shown: HTMLImageElement, size: { width: number; height: number }
     shown.dispatchEvent(new Event("load"));
   });
 };
-/** The layout every Image sees from now on, then the resize the browser reports for it. */
-const resize = (size: { width: number; height: number }) => {
-  width.mockReturnValue(size.width);
-  height.mockReturnValue(size.height);
+/** The layout every Image sees from now on (a surface as large as its frame unless given), then the resize the browser reports for it. */
+const resize = (frame: Size, surface: Size = frame) => {
+  layout = { surface, frame };
   act(() => [...observers].forEach((callback) => callback()));
 };
 
@@ -184,13 +200,71 @@ describe("Image", () => {
     expect(document.querySelector('[role="group"]')?.getAttribute("data-placement")).toBe("overlay");
   });
 
-  it("takes gestures on the picture's frame only, not the surface's gutters", () => {
-    const frame = picture().parentElement!;
-    expect(frame.className).toContain("cursor-zoom-in");
-    expect(frame.parentElement!.className).not.toContain("cursor-zoom-in");
-    act(() => {
-      frame.parentElement!.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, cancelable: true, clientX: 5, clientY: 5 }));
+  describe("a square picture in a wider surface", () => {
+    const SQUARE = { width: 360, height: 360 };
+    const surface = () => picture().parentElement!.parentElement!;
+    const on = (target: Element, type: string, init: MouseEventInit & WheelEventInit = {}) => {
+      const event = new (type === "wheel" ? WheelEvent : MouseEvent)(type, { bubbles: true, cancelable: true, ...init });
+      act(() => {
+        target.dispatchEvent(event);
+      });
+      return event;
+    };
+    beforeEach(() => resize(SQUARE, FRAME));
+
+    it("zooms across the surface's width, centred in it, not clipped to its frame", () => {
+      press("Zoom in");
+      // Frame at 140 px; 540 px wide, centred in the 640 px surface at 50 px.
+      expect(picture().style.transform).toBe("translate(-90px, -90px) scale(1.5)");
+      press("Zoom in");
+      // 810 px wide: past both of the surface's edges.
+      expect(picture().style.transform).toBe("translate(-225px, -225px) scale(2.25)");
+      expect(picture().parentElement!.className).not.toMatch(/\boverflow-hidden\b/);
+      expect(surface().className).toMatch(/\boverflow-hidden\b/);
     });
-    expect(picture().style.transform).toBe("");
+
+    it("leaves the gutters to the thread while fitted", () => {
+      expect(picture().parentElement!.className).toContain("cursor-zoom-in");
+      expect(surface().className).not.toContain("cursor");
+      on(surface(), "dblclick", { clientX: 5, clientY: 5 });
+      expect(picture().style.transform).toBe("");
+      expect(on(surface(), "wheel", { ctrlKey: true, deltaY: -100, clientX: 5, clientY: 5 }).defaultPrevented).toBe(false);
+      expect(picture().style.transform).toBe("");
+
+      expect(on(picture(), "wheel", { ctrlKey: true, deltaY: -100, clientX: 320, clientY: 180 }).defaultPrevented).toBe(true);
+      expect(picture().style.transform).toMatch(/scale\((?!1\))/);
+    });
+
+    it("pans and fits from anywhere on the surface once zoomed", () => {
+      press("Zoom in");
+      press("Zoom in");
+      expect(surface().className).toContain("cursor-grab");
+      expect(surface().style.touchAction).toBe("none");
+      surface().hasPointerCapture = () => true;
+      on(surface(), "pointerdown", { button: 0, clientX: 5, clientY: 100 });
+      on(surface(), "pointermove", { clientX: 55, clientY: 100 });
+      on(surface(), "pointerup", { clientX: 55, clientY: 100 });
+      expect(picture().style.transform).toBe("translate(-175px, -225px) scale(2.25)");
+
+      on(surface(), "dblclick", { clientX: 5, clientY: 5 });
+      expect(picture().style.transform).toBe("");
+      expect(surface().style.touchAction).toBe("");
+    });
+
+    it("draws the zoomed picture again when only the surface resizes", () => {
+      resize(SQUARE, { width: 1000, height: 360 });
+      press("Zoom in");
+      press("Zoom in");
+      surface().hasPointerCapture = () => true;
+      on(surface(), "pointerdown", { button: 0, clientX: 100, clientY: 100 });
+      on(surface(), "pointermove", { clientX: 600, clientY: 100 });
+      on(surface(), "pointerup", { clientX: 600, clientY: 100 });
+      // Dragged to the right edge: 810 px wide ending at 1000, so at 190 px; the frame is at 320.
+      expect(picture().style.transform).toBe("translate(-130px, -225px) scale(2.25)");
+
+      resize(SQUARE, FRAME);
+      // 810 px no longer fit in 640: the left edge clamps to the surface's, 140 px left of the frame.
+      expect(picture().style.transform).toBe("translate(-140px, -225px) scale(2.25)");
+    });
   });
 });

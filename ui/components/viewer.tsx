@@ -74,6 +74,8 @@ interface PanZoomOptions {
   readonly doubleTap: boolean;
   /** A one-finger swipe while fitted (the viewer steps or closes on it). */
   readonly onSwipe?: (dx: number, dy: number) => void;
+  /** Where in the surface a gesture may start while fitted (the rest scrolls the thread); zoomed, anywhere. */
+  readonly fittedArea?: HTMLElement | null;
 }
 
 export interface PanZoom {
@@ -157,9 +159,13 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
     let touchedAt = Number.NEGATIVE_INFINITY;
 
     const local = (box: PaneBox, point: Point): Point => ({ x: point.x - box.left, y: point.y - box.top });
+    // A gesture under way keeps the surface, so a pinch that zooms in or back to fit carries on.
+    const takes = (target: EventTarget | null) =>
+      target instanceof Node &&
+      (view.current.zoom > ZOOMED || gesture !== null ? surface : (latest.current.fittedArea ?? surface)).contains(target);
     const fingers = (event: TouchEvent) =>
       [...event.touches]
-        .filter((touch) => touch.target instanceof Node && surface.contains(touch.target))
+        .filter((touch) => takes(touch.target))
         .map((touch) => ({ id: touch.identifier, x: touch.clientX, y: touch.clientY }));
 
     const begin = (list: readonly { id: number; x: number; y: number }[]) => {
@@ -278,7 +284,7 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
     };
 
     const onDoubleClick = (event: MouseEvent) => {
-      if (!latest.current.doubleTap || event.timeStamp - touchedAt < 1000) return;
+      if (!latest.current.doubleTap || event.timeStamp - touchedAt < 1000 || !takes(event.target)) return;
       const box = latest.current.measure();
       if (box === null) return;
       event.preventDefault();
@@ -287,7 +293,7 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
 
     const onWheel = (event: WheelEvent) => {
       const box = latest.current.measure();
-      if (box === null) return;
+      if (box === null || !takes(event.target)) return;
       const at = local(box, { x: event.clientX, y: event.clientY });
       if (event.ctrlKey || event.metaKey || latest.current.plainWheel) {
         event.preventDefault();
@@ -305,10 +311,12 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
 
     // iOS sends these with its touches (the touch pinch zooms); desktop Safari only these.
     const onGestureStart = (event: Event) => {
+      if (!takes(event.target)) return;
       event.preventDefault();
       safari = gesture === null ? { start: view.current, scale: (event as GestureEvent).scale || 1 } : null;
     };
     const onGestureChange = (event: Event) => {
+      if (!takes(event.target)) return;
       event.preventDefault();
       const box = latest.current.measure();
       if (safari === null || gesture !== null || box === null) return;

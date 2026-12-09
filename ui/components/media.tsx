@@ -190,7 +190,7 @@ export function Image({ props }: { props: Props }) {
 
   const result = url !== null && decoded?.url === url ? decoded : null;
   const ready = result !== null && result.ok;
-  // The frame is the pane the picture fits and zooms in, and takes the gestures; the surface's gutters stay the thread's.
+  // The picture fits its frame and zooms across the whole surface. Fitted, only the frame takes gestures: the gutters beside a narrow picture stay the thread's.
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState<HTMLElement | null>(null);
   const picture = useRef<HTMLImageElement | null>(null);
@@ -200,38 +200,39 @@ export function Image({ props }: { props: Props }) {
     setFrame(node);
   }, []);
   const overlay = useRoomForOverlay(ready ? surface : null);
-  const zoom = usePanZoom(ready ? frame : null, {
+  const zoom = usePanZoom(ready ? surface : null, {
     measure: () => {
-      if (surface === null || frame === null || frame.offsetWidth === 0 || frame.offsetHeight === 0) return null;
-      // From the surface, not the frame: a zoomed SVG frame is itself transformed.
+      if (surface === null || frame === null || surface.clientWidth === 0 || surface.clientHeight === 0) return null;
+      if (frame.offsetWidth === 0 || frame.offsetHeight === 0) return null;
       const rect = surface.getBoundingClientRect();
-      const size = { width: frame.offsetWidth, height: frame.offsetHeight };
-      return { left: rect.left + surface.clientLeft + frame.offsetLeft, top: rect.top + surface.clientTop + frame.offsetTop, pane: size, content: size };
+      return {
+        left: rect.left + surface.clientLeft,
+        top: rect.top + surface.clientTop,
+        pane: { width: surface.clientWidth, height: surface.clientHeight },
+        content: { width: frame.offsetWidth, height: frame.offsetHeight },
+      };
     },
     draw: (placed, view) => {
       const shown = picture.current;
-      if (shown === null) return;
-      const zoomed = view.zoom > 1;
-      shown.style.transform = zoomed ? `translate(${placed.x}px, ${placed.y}px) scale(${placed.scale})` : "";
-      // Clipped to its own box, which for an SVG no wrapper clips.
-      const { offsetWidth: width, offsetHeight: height } = shown;
-      const { x, y, scale } = placed;
-      shown.style.clipPath = zoomed
-        ? `inset(${-y / scale}px ${width - (width - x) / scale}px ${height - (height - y) / scale}px ${-x / scale}px)`
-        : "";
+      if (shown === null || frame === null) return;
+      // The picture lies where its frame is laid out (offsets ignore transforms, so an SVG, its own frame, too); the surface clips it.
+      shown.style.transform =
+        view.zoom > 1 ? `translate(${placed.x - frame.offsetLeft}px, ${placed.y - frame.offsetTop}px) scale(${placed.scale})` : "";
     },
     plainWheel: false,
     doubleTap: true,
+    fittedArea: frame,
   });
   const { redraw, reset } = zoom;
 
   useLayoutEffect(() => {
     redraw();
-    if (frame === null) return;
+    if (surface === null || frame === null) return;
     const observer = new ResizeObserver(() => redraw());
+    observer.observe(surface);
     observer.observe(frame);
     return () => observer.disconnect();
-  }, [frame, redraw]);
+  }, [surface, frame, redraw]);
   // Another picture opens fitted.
   useEffect(() => reset(), [url, reset]);
 
@@ -252,16 +253,19 @@ export function Image({ props }: { props: Props }) {
   };
   const fullSize = alt === "" ? "View image full size" : `${alt}. View full size`;
 
-  // At its fitted size one finger scrolls the thread; zoomed in, it pans the picture.
-  const gestures = ready
-    ? { style: { touchAction: zoom.zoomed ? "none" : "pan-x pan-y" }, className: zoom.zoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in" }
-    : null;
+  // At its fitted size one finger scrolls the thread and only the frame zooms; zoomed in, the whole surface pans the picture.
+  const fitted = ready && !zoom.zoomed ? { style: { touchAction: "pan-x pan-y" }, className: "cursor-zoom-in" } : null;
+  const zoomed = ready && zoom.zoomed;
   const tool = overlay ? cn(TOOL, "hover:bg-white/20") : cn(TOOL, "text-muted-foreground hover:bg-muted hover:text-foreground");
 
   return (
     <>
       <div className="relative min-w-0">
-        <div ref={setSurface} className={cn(SURFACE, "select-none")}>
+        <div
+          ref={setSurface}
+          className={cn(SURFACE, "select-none", zoomed && "cursor-grab active:cursor-grabbing")}
+          style={zoomed ? { touchAction: "none" } : undefined}
+        >
           {ready && size === null ? (
             // A picture without a size of its own (an SVG) lays itself out, in the surface's width.
             <img
@@ -270,15 +274,15 @@ export function Image({ props }: { props: Props }) {
               alt={alt}
               decoding="async"
               draggable={false}
-              className={cn("block h-auto max-w-full origin-top-left object-contain", gestures?.className)}
-              style={{ maxHeight: MAX_HEIGHT, ...gestures?.style }}
+              className={cn("block h-auto max-w-full origin-top-left object-contain", fitted?.className)}
+              style={{ maxHeight: MAX_HEIGHT, ...fitted?.style }}
             />
           ) : (
             // Of a known size, the box is the picture's from the first frame; otherwise a placeholder until it decodes.
             <span
               ref={setFrame}
-              className={cn("relative block overflow-hidden", size === null && "h-48 w-full", gestures?.className)}
-              style={size === null ? gestures?.style : { ...pictureBox(size), ...gestures?.style }}
+              className={cn("relative block", size === null && "h-48 w-full", fitted?.className)}
+              style={size === null ? fitted?.style : { ...pictureBox(size), ...fitted?.style }}
             >
               {ready ? null : (
                 <span
