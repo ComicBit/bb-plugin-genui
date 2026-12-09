@@ -2,7 +2,7 @@
 // `$BB_THREAD_STORAGE/…`) or an https URL, is read through the plugin
 // backend: files confined to the thread, https images through the
 // address-checked proxy that the webLookups setting switches off.
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { useUiRuntime, type ImageSize, type ImageUrl } from "../runtime";
@@ -134,8 +134,33 @@ export function WebOffLine({ what }: { what: string }) {
 
 const SURFACE = "relative flex w-full min-w-0 justify-center overflow-hidden rounded-lg border border-border bg-surface-recessed";
 const ZOOM_STEP = 1.5;
+/**
+ * The smallest surface the toolbar floats over (its corner plus room for
+ * some picture); a smaller one (an icon, a narrow cell) has it in a row
+ * below, inside the block.
+ */
+const OVERLAY_MIN = { width: 176, height: 88 } as const;
 const TOOL =
-  "flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 hover:bg-white/20 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:size-8";
+  "flex size-7 cursor-pointer items-center justify-center rounded-full transition-colors duration-150 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent pointer-coarse:size-8";
+
+/** Whether `surface` has room to float the toolbar over it, kept up to date as it resizes. */
+function useRoomForOverlay(surface: HTMLElement | null): boolean {
+  const [room, setRoom] = useState(true);
+  useLayoutEffect(() => {
+    if (surface === null) return;
+    const measure = () => {
+      const { offsetWidth: width, offsetHeight: height } = surface;
+      // Hidden (a closed Details, an inactive tab): nothing to decide until it is shown.
+      if (width === 0 || height === 0) return;
+      setRoom(width >= OVERLAY_MIN.width && height >= OVERLAY_MIN.height);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(surface);
+    return () => observer.disconnect();
+  }, [surface]);
+  return room;
+}
 
 /** A picture the browser decoded (or couldn't), with its natural size when it has one. */
 type Decoded = { readonly url: string; readonly ok: boolean; readonly size: ImageSize | null };
@@ -165,21 +190,35 @@ export function Image({ props }: { props: Props }) {
 
   const result = url !== null && decoded?.url === url ? decoded : null;
   const ready = result !== null && result.ok;
-  // The surface takes the gestures; the frame is the pane the picture fits and zooms in.
+  // The frame is the pane the picture fits and zooms in, and takes the gestures; the surface's gutters stay the thread's.
   const [surface, setSurface] = useState<HTMLDivElement | null>(null);
   const [frame, setFrame] = useState<HTMLElement | null>(null);
-  const picture = useRef<HTMLImageElement>(null);
-  const zoom = usePanZoom(ready ? surface : null, {
+  const picture = useRef<HTMLImageElement | null>(null);
+  // An SVG lays itself out in the surface, so the picture is its own frame.
+  const setPictureFrame = useCallback((node: HTMLImageElement | null) => {
+    picture.current = node;
+    setFrame(node);
+  }, []);
+  const overlay = useRoomForOverlay(ready ? surface : null);
+  const zoom = usePanZoom(ready ? frame : null, {
     measure: () => {
-      if (frame === null || frame.offsetWidth === 0 || frame.offsetHeight === 0) return null;
-      const rect = frame.getBoundingClientRect();
+      if (surface === null || frame === null || frame.offsetWidth === 0 || frame.offsetHeight === 0) return null;
+      // From the surface, not the frame: a zoomed SVG frame is itself transformed.
+      const rect = surface.getBoundingClientRect();
       const size = { width: frame.offsetWidth, height: frame.offsetHeight };
-      return { left: rect.left + frame.clientLeft, top: rect.top + frame.clientTop, pane: size, content: size };
+      return { left: rect.left + surface.clientLeft + frame.offsetLeft, top: rect.top + surface.clientTop + frame.offsetTop, pane: size, content: size };
     },
     draw: (placed, view) => {
       const shown = picture.current;
       if (shown === null) return;
-      shown.style.transform = view.zoom > 1 ? `translate(${placed.x}px, ${placed.y}px) scale(${placed.scale})` : "";
+      const zoomed = view.zoom > 1;
+      shown.style.transform = zoomed ? `translate(${placed.x}px, ${placed.y}px) scale(${placed.scale})` : "";
+      // Clipped to its own box, which for an SVG no wrapper clips.
+      const { offsetWidth: width, offsetHeight: height } = shown;
+      const { x, y, scale } = placed;
+      shown.style.clipPath = zoomed
+        ? `inset(${-y / scale}px ${width - (width - x) / scale}px ${height - (height - y) / scale}px ${-x / scale}px)`
+        : "";
     },
     plainWheel: false,
     doubleTap: true,
@@ -213,26 +252,33 @@ export function Image({ props }: { props: Props }) {
   };
   const fullSize = alt === "" ? "View image full size" : `${alt}. View full size`;
 
+  // At its fitted size one finger scrolls the thread; zoomed in, it pans the picture.
+  const gestures = ready
+    ? { style: { touchAction: zoom.zoomed ? "none" : "pan-x pan-y" }, className: zoom.zoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in" }
+    : null;
+  const tool = overlay ? cn(TOOL, "hover:bg-white/20") : cn(TOOL, "text-muted-foreground hover:bg-muted hover:text-foreground");
+
   return (
     <>
-      <div className="group/image relative min-w-0">
-        <div
-          ref={setSurface}
-          // At its fitted size one finger scrolls the thread; zoomed in, it pans the picture.
-          style={{ touchAction: zoom.zoomed ? "none" : "pan-x pan-y" }}
-          className={cn(SURFACE, "select-none", ready && (zoom.zoomed ? "cursor-grab active:cursor-grabbing" : "cursor-zoom-in"))}
-        >
+      <div className="relative min-w-0">
+        <div ref={setSurface} className={cn(SURFACE, "select-none")}>
           {ready && size === null ? (
-            // A picture without a size of its own (an SVG) lays itself out.
-            <span ref={setFrame} className="relative block min-w-0 max-w-full overflow-hidden">
-              <img ref={picture} src={url ?? undefined} alt={alt} decoding="async" draggable={false} className="block h-auto max-w-full origin-top-left object-contain" style={{ maxHeight: MAX_HEIGHT }} />
-            </span>
+            // A picture without a size of its own (an SVG) lays itself out, in the surface's width.
+            <img
+              ref={setPictureFrame}
+              src={url ?? undefined}
+              alt={alt}
+              decoding="async"
+              draggable={false}
+              className={cn("block h-auto max-w-full origin-top-left object-contain", gestures?.className)}
+              style={{ maxHeight: MAX_HEIGHT, ...gestures?.style }}
+            />
           ) : (
             // Of a known size, the box is the picture's from the first frame; otherwise a placeholder until it decodes.
             <span
               ref={setFrame}
-              className={cn("relative block overflow-hidden", size === null && "h-48 w-full")}
-              style={size === null ? undefined : pictureBox(size)}
+              className={cn("relative block overflow-hidden", size === null && "h-48 w-full", gestures?.className)}
+              style={size === null ? gestures?.style : { ...pictureBox(size), ...gestures?.style }}
             >
               {ready ? null : (
                 <span
@@ -263,26 +309,28 @@ export function Image({ props }: { props: Props }) {
             </span>
           )}
         </div>
-        {/* Beside the surface, not in it: its presses are never a pan or a double click. */}
+        {/* Beside the frame, not in it: its presses are never a pan or a double click. */}
         {ready ? (
           <div
             role="group"
             aria-label="Zoom"
-            className={cn(
-              "absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-full bg-black/55 p-0.5 text-white shadow-[0_1px_3px_rgb(0_0_0/0.3)] backdrop-blur-sm transition-opacity duration-150 motion-reduce:transition-none",
-              zoom.zoomed ? "opacity-100" : "opacity-60 focus-within:opacity-100 group-hover/image:opacity-100 [@media(hover:none)]:opacity-100",
-            )}
+            data-placement={overlay ? "overlay" : "below"}
+            className={
+              overlay
+                ? "absolute right-2 top-2 z-10 flex items-center gap-0.5 rounded-full bg-black/65 p-0.5 text-white shadow-[0_1px_3px_rgb(0_0_0/0.3)] backdrop-blur-sm"
+                : "mt-1 flex flex-wrap items-center justify-end gap-0.5"
+            }
           >
-            <button type="button" aria-label="Zoom out" title="Zoom out" disabled={!zoom.zoomed} onClick={() => zoom.zoomBy(1 / ZOOM_STEP)} className={TOOL}>
+            <button type="button" aria-label="Zoom out" title="Zoom out" disabled={!zoom.zoomed} onClick={() => zoom.zoomBy(1 / ZOOM_STEP)} className={tool}>
               <Icon name="ZoomOut" aria-hidden className="size-3.5" />
             </button>
-            <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom.zoomBy(ZOOM_STEP)} className={TOOL}>
+            <button type="button" aria-label="Zoom in" title="Zoom in" onClick={() => zoom.zoomBy(ZOOM_STEP)} className={tool}>
               <Icon name="ZoomIn" aria-hidden className="size-3.5" />
             </button>
-            <button type="button" aria-label="Reset zoom" title="Fit" disabled={!zoom.zoomed} onClick={zoom.reset} className={TOOL}>
+            <button type="button" aria-label="Reset zoom" title="Fit" disabled={!zoom.zoomed} onClick={zoom.reset} className={tool}>
               <Icon name="RotateCcw" aria-hidden className="size-3.5" />
             </button>
-            <button type="button" aria-label={fullSize} title="View full size" onClick={(event) => open(0, event.currentTarget)} className={cn(TOOL, "cursor-zoom-in")}>
+            <button type="button" aria-label={fullSize} title="View full size" onClick={(event) => open(0, event.currentTarget)} className={cn(tool, "cursor-zoom-in")}>
               <Icon name="Maximize2" aria-hidden className="size-3.5" />
             </button>
           </div>

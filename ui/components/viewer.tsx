@@ -136,7 +136,12 @@ export function usePanZoom(surface: HTMLElement | null, options: PanZoomOptions)
     },
     [show],
   );
-  const reset = useCallback(() => show(FIT_VIEW), [show]);
+  // Also while there is nothing to measure (a closed Details): the next draw is then at fit.
+  const reset = useCallback(() => {
+    view.current = FIT_VIEW;
+    setZoomed(false);
+    show(FIT_VIEW);
+  }, [show]);
   const redraw = useCallback(() => show(view.current), [show]);
 
   useEffect(() => {

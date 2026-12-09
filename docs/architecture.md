@@ -492,7 +492,14 @@ Hotspots, OptionCards, Compare, Acceptance and Provenance evidence) opens in
 one full-screen viewer (`ui/components/viewer.tsx`): a press on the picture,
 or, where pressing it already does something (Hotspots' pins, an option
 card's selection, an Entity card's detail, Compare's wipe), an expand button
-at its corner (Compare's in its zoom controls). The viewer fits the picture,
+at its corner (Compare's in its zoom controls). An Image instead zooms in
+place, through the viewer's `usePanZoom`: a pinch, ⌘/Ctrl + scroll or a
+double click on the picture zooms it, a drag or scroll pans it while zoomed
+(until an edge), and a plain scroll over a fitted picture or the gutters
+beside a narrow picture still scrolls the thread.
+Its toolbar (zoom out, zoom in, fit, and the expand button that opens the
+viewer) floats at the surface's top-right corner, or sits in a row below a
+picture too small to hold it. The viewer fits the picture,
 then zooms with the wheel, a trackpad pinch, two fingers or a double tap, and
 pans by dragging; arrows, buttons or a swipe step through the component's
 pictures; Escape, the close button, a tap beside the picture or a swipe down
