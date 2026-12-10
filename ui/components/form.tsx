@@ -22,8 +22,8 @@ const TYPING_PAUSE_MS = 300;
  * Fields stacked like a Stack, and one question: the user's first edit of
  * any field stages the whole Form in their message (a `Label: answer` line
  * per field, core/form.ts), and every later edit keeps it in step. There is
- * no submit: the user sends with the composer. Once sent, or once the thread
- * moved on, the fields stay visible read-only ("Sent" when it was sent).
+ * no submit: the user sends with the composer. Once sent, the fields stay
+ * visible read-only with "Sent".
  * Without a thread composer the Form keeps a Send button that posts it.
  */
 export function Form({ props }: { props: Props }) {
@@ -32,7 +32,7 @@ export function Form({ props }: { props: Props }) {
   const question = useContext(NodeKeyContext);
   const fields = formFields({ kind: "node", type: "Form", key: question, props });
   const message = fields.map((field) => field.line).join("\n");
-  const closed = questionClosed(sent, question, runtime.superseded);
+  const closed = questionClosed(sent, question);
   const answered = sentFor(sent, question) !== null;
   const entry = staged.get(question);
   const [sending, setSending] = useState(false);

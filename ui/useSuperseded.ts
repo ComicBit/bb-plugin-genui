@@ -132,8 +132,8 @@ class ThreadOutlines {
 /**
  * Replies seen answered, by message id, kept across pages: an answer doesn't
  * go away, so a thread opened again (on a fresh page, or after its outline
- * was released) folds their choices on the first frame, at the height the
- * block settled at, instead of when the outline arrives.
+ * was released) knows it on the first frame, at the height the block
+ * settled at, instead of when the outline arrives.
  */
 const ANSWERED_KEY = "bb.genui.answered";
 const MAX_ANSWERED = 2000;

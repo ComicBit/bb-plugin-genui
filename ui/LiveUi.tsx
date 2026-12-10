@@ -95,8 +95,9 @@ export function LiveUi({
   loadAudio: UiRuntime["loadAudio"];
   loadAsset: UiRuntime["loadAsset"];
   /**
-   * A later user message exists in the thread (see UiRuntime.superseded);
-   * null while that isn't known yet, when the block remembers no height.
+   * A later user message exists in the thread (ui/useSuperseded.ts): answers
+   * staged in a draft that was sent count as sent. Null while that isn't
+   * known yet, when the block remembers no height.
    */
   superseded?: boolean | null;
   threadId: UiRuntime["threadId"];
@@ -185,7 +186,6 @@ export function LiveUi({
       readText,
       loadAudio,
       loadAsset,
-      superseded: superseded === true,
       threadId,
       blockKey,
       async run(actions) {
@@ -196,7 +196,7 @@ export function LiveUi({
         }
       },
     }),
-    [setValue, openFile, loadImage, holdHeight, readText, loadAudio, loadAsset, superseded, threadId, blockKey, runAction],
+    [setValue, openFile, loadImage, holdHeight, readText, loadAudio, loadAsset, threadId, blockKey, runAction],
   );
 
   const blockRoot = useRef<HTMLDivElement | null>(null);

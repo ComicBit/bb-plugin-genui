@@ -123,7 +123,7 @@ The internals behind [the README](../README.md): how agents learn the language, 
      on a first view they grow once. An Image is laid out at the natural
      size its picture last decoded at (kept in `localStorage`; not for SVGs,
      which lay themselves out) before the picture arrives, and a reply seen
-     answered folds its choices on the first frame instead of when BB's
+     superseded is known as such on the first frame instead of when BB's
      outline is read again (`ui/useSuperseded.ts`); until the outline says,
      the block remembers no height. Height glides (`useSmoothHeight`) only
      follow the user's own input; anything else snaps. `scripts/scroll-jitter.mjs`
@@ -257,14 +257,15 @@ The internals behind [the README](../README.md): how agents learn the language, 
    every staged answer becomes its block's sent answer (several per block,
    kept as `<stateKey>:answers`; a block's single `:answer` from before
    reads as one): a choice folds into one "sent" line, a Form turns
-   read-only with "Sent". Once the thread has a user message after the
-   reply (typed, or sent from anywhere), its open choices go away.
-   `ui/useSuperseded.ts` reads that from BB's conversation outline and
-   re-reads it only on thread events that can add a user message, so it
-   holds for blocks BB has scrolled out of its timeline. A user row whose
-   sequence is below one already listed doesn't count: BB's outline can put
-   an old rejected steer at its end (`ui/supersession.ts`). Copy and link
-   buttons stay.
+   read-only with "Sent". A question nobody answered stays open after
+   later messages: its Buttons, Form or Plan still take a pick, which goes
+   into the next draft as usual. A later user message only settles answers
+   a draft already carried (the fallback for a composer that reports no
+   submissions). `ui/useSuperseded.ts` reads that from BB's conversation
+   outline and re-reads it only on thread events that can add a user
+   message, so it holds for blocks BB has scrolled out of its timeline. A
+   user row whose sequence is below one already listed doesn't count: BB's
+   outline can put an old rejected steer at its end (`ui/supersession.ts`).
 7. A state declared with the wrong but losslessly convertible type
    (`$picked = ""` for a Checklist, `$n = "12"` for a Slider) is read as the
    type the input needs, with a warning instead of a failed block. The
