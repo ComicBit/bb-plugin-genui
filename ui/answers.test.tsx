@@ -376,6 +376,20 @@ describe("the composer is the answer sheet", () => {
     expect(within(block2).getByText("Sent")).toBeTruthy();
   });
 
+  it("keeps an earlier reply's unanswered Buttons and Form open after a later user message", async () => {
+    const message = { id: `thr_${thread}:assistant:7`, threadId: `thr_${thread}`, turnId: "turn", projectId: "project" };
+    const code = `Card("Settings placement", [Row([Button("Option A"), Button("Option B"), Button("Option C")])])`;
+    const row = render(<SlotFence language="ui" status="closed" code={code} index={2} message={message} Original={() => <pre />} />).container;
+    supersede();
+    await wait(250);
+    for (const name of ["Option A", "Option B", "Option C"]) expect(within(row).getByRole("button", { name })).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Option B" }));
+    expect(pressed(row, "Option B")).toBe("true");
+    expect(fake.composer.draft.text).toBe("Option B");
+    // The Form beside it was not answered either: it stays editable.
+    expect(within(block2).getByRole("checkbox", { name: "CSV" }).closest("fieldset")?.disabled).toBe(false);
+  });
+
   it("writes a staged Form's last typing before a send: on leaving the field, and on Enter", () => {
     fireEvent.click(within(block2).getByRole("checkbox", { name: "CSV" }));
     const name = within(block2).getByLabelText("Project name");
