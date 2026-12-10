@@ -34,7 +34,6 @@ const runtime: UiRuntime = {
   readText: null,
   loadAudio: null,
   loadAsset: null,
-  superseded: false,
   threadId: null,
   blockKey: null,
 };
@@ -44,7 +43,7 @@ const GALLERY: AnswerTarget = { kind: "gallery" };
 /** A block's questions on the answer sheet `target`; each test is its own block, so no pick carries over. */
 let blockKey = "";
 function Block({ target, children }: { target: AnswerTarget; children: ReactNode }) {
-  const answers = useBlockAnswerTarget(target, blockKey, false, () => 0);
+  const answers = useBlockAnswerTarget(target, blockKey, () => 0);
   return <AnswersContext value={answers}>{children}</AnswersContext>;
 }
 
@@ -114,7 +113,7 @@ describe("Button", () => {
 
   it("says a pick is sent at once where the thread has no composer, and sends it", async () => {
     const posted = vi.fn(async (_text: string) => {});
-    const target: AnswerTarget = { kind: "thread", threadId: `direct:${blocks}`, messageId: "reply", fence: 0, reply: null, send: posted };
+    const target: AnswerTarget = { kind: "thread", threadId: `direct:${blocks}`, messageId: "reply", fence: 0, reply: null, userMessages: null, send: posted };
     const button = renderButton({ label: "Use Redis" }, target);
     expect(hintOnFocus(button)).toBe("Send as your reply");
     await act(async () => button.click());

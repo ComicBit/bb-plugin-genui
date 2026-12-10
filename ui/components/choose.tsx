@@ -386,7 +386,7 @@ function SwatchChip({
  * Suggested next questions as quiet rows, and one question: a tap puts the
  * prompt in the user's message (single-select: tap again to take it out,
  * another to switch). Like a ButtonGroup's choices, they fold away once sent
- * (leaving a "sent" line) or once the thread moved on.
+ * (leaving a "sent" line).
  */
 export function FollowUps({ props }: { props: Props }) {
   const { staged, sent, target, stage } = useAnswers();

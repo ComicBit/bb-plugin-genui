@@ -4,6 +4,11 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Buttons, Forms, Plans and other questions nobody answered stay on an earlier reply after you send another message, so you can still pick one. Before, any later message removed every unanswered choice (a Row of Buttons in a Card vanished and left only the rest of the Card). Answers you sent still fold into their "sent" line.
+
 ## [0.3.2] - 2026-11-07
 
 ### Fixed

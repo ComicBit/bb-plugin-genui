@@ -121,6 +121,8 @@ const bb = vi.hoisted(() => ({
   composers: null as null | FakeComposer,
   send: vi.fn(async () => ({})),
   superseded: false,
+  /** The thread's user messages, as the outline would count them. */
+  userMessages: 3,
   supersededListeners: new Set<() => void>(),
 }));
 
@@ -147,6 +149,14 @@ vi.mock("./useSuperseded", () => ({
       },
       () => bb.superseded,
     ),
+  useUserMessageCount: () =>
+    useSyncExternalStore(
+      (listener) => {
+        bb.supersededListeners.add(listener);
+        return () => bb.supersededListeners.delete(listener);
+      },
+      () => bb.userMessages,
+    ),
   useReplyIndex: () => 4,
 }));
 
@@ -154,6 +164,7 @@ vi.mock("./useSuperseded", () => ({
 function supersede() {
   act(() => {
     bb.superseded = true;
+    bb.userMessages++;
     for (const listener of [...bb.supersededListeners]) listener();
   });
 }
@@ -207,6 +218,7 @@ beforeEach(() => {
   bb.composers = fake;
   bb.send.mockClear();
   bb.superseded = false;
+  bb.userMessages = 3;
   mountReply(`thr_${thread}`);
 });
 
@@ -374,6 +386,25 @@ describe("the composer is the answer sheet", () => {
     await wait(250);
     expect(within(block1).getByRole("status").textContent).toContain("Pro");
     expect(within(block2).getByText("Sent")).toBeTruthy();
+  });
+
+  it("keeps an earlier reply's unanswered Buttons and Form open after a later user message", async () => {
+    const message = { id: `thr_${thread}:assistant:7`, threadId: `thr_${thread}`, turnId: "turn", projectId: "project" };
+    const code = `Card("Settings placement", [Row([Button("Option A"), Button("Option B"), Button("Option C")])])`;
+    const row = render(<SlotFence language="ui" status="closed" code={code} index={2} message={message} Original={() => <pre />} />).container;
+    supersede();
+    await wait(250);
+    for (const name of ["Option A", "Option B", "Option C"]) expect(within(row).getByRole("button", { name })).toBeTruthy();
+    fireEvent.click(within(row).getByRole("button", { name: "Option B" }));
+    expect(pressed(row, "Option B")).toBe("true");
+    expect(fake.composer.draft.text).toBe("Option B");
+    // The Form beside it was not answered either: it stays editable.
+    expect(within(block2).getByRole("checkbox", { name: "CSV" }).closest("fieldset")?.disabled).toBe(false);
+    // Clearing the draft by hand sends nothing: the pick waits to see, and is not marked sent.
+    act(() => fake.edit(() => ({ text: "" })));
+    await wait(250);
+    expect(within(row).getByRole("status").textContent).toBe("In your message");
+    expect(within(row).getByRole("button", { name: "Option B" })).toBeTruthy();
   });
 
   it("writes a staged Form's last typing before a send: on leaving the field, and on Enter", () => {

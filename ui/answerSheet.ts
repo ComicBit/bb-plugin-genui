@@ -45,6 +45,8 @@ interface Saved {
   /** The draft text `written` stands in. */
   readonly base: string | null;
   readonly sending: boolean;
+  /** The thread's user messages when the draft emptied; null when not known. */
+  readonly sentAt: number | null;
 }
 
 const EMPTY: ReadonlyMap<string, SheetEntry> = new Map();
@@ -78,7 +80,7 @@ function readSaved(raw: string | null): Saved | null {
     return null;
   }
   if (typeof saved !== "object" || saved === null) return null;
-  const { entries, written, base, sending } = saved as Record<string, unknown>;
+  const { entries, written, base, sending, sentAt } = saved as Record<string, unknown>;
   if (!Array.isArray(entries)) return null;
   const block = readWritten(written);
   return {
@@ -86,6 +88,7 @@ function readSaved(raw: string | null): Saved | null {
     written: block,
     base: block !== null && typeof base === "string" ? base : null,
     sending: sending === true,
+    sentAt: typeof sentAt === "number" ? sentAt : null,
   };
 }
 
@@ -146,10 +149,14 @@ export class AnswerSheet {
   /**
    * The draft emptied with the block in it, and BB wasn't (yet) seen
    * submitting: the answers stay staged until the send is confirmed
-   * (`onSubmitted`, or the reply superseded) or the user writes on, which
-   * makes it a deletion.
+   * (`onSubmitted`, or a user message arriving after it) or the user writes
+   * on, which makes it a deletion.
    */
   private sending = false;
+  /** How many user messages the thread had when the draft emptied; null when not known. */
+  private sentAt: number | null = null;
+  /** How many user messages the thread has, as its blocks last said; null until one does. */
+  private userMessages: number | null = null;
   private seq = 0;
   /** Whether BB was submitting when the sheet last looked, so a send that starts is seen once, draft change or not. */
   private submitting = false;
@@ -174,6 +181,7 @@ export class AnswerSheet {
     this.written = saved.written;
     this.base = saved.base;
     this.sending = saved.sending;
+    this.sentAt = saved.sending ? saved.sentAt : null;
     this.seq = Math.max(0, ...this.entries.map((entry) => entry.seq + 1));
   }
 
@@ -295,6 +303,7 @@ export class AnswerSheet {
     }
     if (empty) {
       this.sending = true;
+      this.sentAt = this.userMessages;
       this.commit(null);
       return;
     }
@@ -310,6 +319,7 @@ export class AnswerSheet {
     this.written = null;
     this.base = null;
     this.sending = false;
+    this.sentAt = null;
     this.pendingBefore = null;
     const blocks = [...new Set(sent.map((entry) => entry.block))];
     for (const block of blocks) {
@@ -322,21 +332,15 @@ export class AnswerSheet {
   }
 
   /**
-   * The reply holding `block` now has a user message after it. When the
-   * draft emptied with its answers in it, that message was them: they are
-   * sent (the fallback for a composer that reports no submissions).
+   * The thread has `count` user messages. More than when the draft emptied
+   * with answers in it: the new message was them, so they are sent (the
+   * fallback for a composer that reports no submissions). Only a message
+   * that arrives after the draft emptied counts, so clearing the draft by
+   * hand under an earlier reply never marks its picks sent.
    */
-  supersede(block: string): void {
-    if (!this.sending) return;
-    const settled = this.entries.filter((entry) => entry.block === block);
-    if (settled.length === 0) return;
-    this.entries = this.entries.filter((entry) => entry.block !== block);
-    if (this.entries.length === 0) this.sending = false;
-    this.addSent(
-      block,
-      settled.map((entry) => ({ question: entry.question, text: entry.text })),
-    );
-    this.commit([block]);
+  countUserMessages(count: number): void {
+    this.userMessages = count;
+    if (this.sending && this.sentAt !== null && count > this.sentAt) this.submitted();
   }
 
   /** The composer the sheet writes to: the first attached. */
@@ -348,6 +352,7 @@ export class AnswerSheet {
   private confirmDeletion(): string[] {
     if (!this.sending) return [];
     this.sending = false;
+    this.sentAt = null;
     const blocks = this.entries.map((entry) => entry.block);
     this.entries = [];
     return blocks;
@@ -406,7 +411,7 @@ export class AnswerSheet {
 
   private persist(): void {
     if (this.storageKey === null) return;
-    const saved: Saved = { entries: this.entries, written: this.written, base: this.base, sending: this.sending };
+    const saved: Saved = { entries: this.entries, written: this.written, base: this.base, sending: this.sending, sentAt: this.sentAt };
     writeItem(this.storageKey, saved);
   }
 }

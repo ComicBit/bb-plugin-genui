@@ -86,11 +86,6 @@ export interface UiRuntime {
    */
   loadAsset: ((src: string) => Promise<AssetBytes>) | null;
   /**
-   * True once the thread has a user message after the reply holding this
-   * block (typed, or sent from any UI): its choices are no longer the question.
-   */
-  superseded: boolean;
-  /**
    * The thread whose reply holds this UI: what components that read BB's own
    * state (the checkout's changes, subthreads) read it for. Null where there
    * is no thread (the gallery without `?thread=`).
@@ -159,12 +154,12 @@ export function sentFor(
 }
 
 /**
- * Whether `question` is no longer open: it was answered, the block sent an
- * answer before answers were staged (one closed every choice), or the thread
- * moved on.
+ * Whether `question` is no longer open: it was answered, or the block sent an
+ * answer before answers were staged (one closed every choice). A later user
+ * message alone does not close it: the user may still come back to answer.
  */
-export function questionClosed(sent: readonly SentAnswer[] | null, question: string, superseded: boolean): boolean {
-  return superseded || (sent?.some((answer) => answer.question === question || answer.question === null) ?? false);
+export function questionClosed(sent: readonly SentAnswer[] | null, question: string): boolean {
+  return sent?.some((answer) => answer.question === question || answer.question === null) ?? false;
 }
 
 /**
