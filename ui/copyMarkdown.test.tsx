@@ -22,7 +22,7 @@ vi.mock("@get-bb/plugin-sdk/app", async (importOriginal) => ({
   Markdown: ({ content }: { content: string }) => <p>{content}</p>,
   experimental_Icon: () => <span aria-hidden="true" />,
 }));
-vi.mock("./useSuperseded", () => ({ useSuperseded: () => false, useReplyIndex: () => 0 }));
+vi.mock("./useSuperseded", () => ({ useSuperseded: () => false, useUserMessageCount: () => null, useReplyIndex: () => 0 }));
 
 const FORM = (formats: string) => `$formats = ${formats}
 Card("Export", [Checklist($formats, ["CSV", "JSON", "XLSX"], label: "Which formats?")])`;

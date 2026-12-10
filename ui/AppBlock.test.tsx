@@ -229,7 +229,7 @@ describe("an app on screen", () => {
 
   it("sends the answer at once in a thread with no composer, then shows it sent", async () => {
     const send = vi.fn(async () => undefined);
-    const post = mount({ kind: "thread", threadId: `thr_${Math.random()}`, messageId: "m", fence: 0, reply: 0, send });
+    const post = mount({ kind: "thread", threadId: `thr_${Math.random()}`, messageId: "m", fence: 0, reply: 0, userMessages: null, send });
     post({ type: "answer", text: "Plan B" });
     await act(async () => undefined);
     expect(send).toHaveBeenCalledWith("Plan B");

@@ -216,6 +216,16 @@ export function useSuperseded(threadId: string, messageId: string): boolean | nu
 }
 
 /**
+ * How many user messages thread `threadId` has, from the same shared outline;
+ * null until it is read. A count that grows means a user message arrived.
+ */
+export function useUserMessageCount(threadId: string): number | null {
+  const store = outlinesFor(useSdk());
+  const subscribe = useCallback((listener: () => void) => store.listen(threadId, listener), [store, threadId]);
+  return useSyncExternalStore(subscribe, () => store.items(threadId)?.filter((item) => item.role === "user").length ?? null);
+}
+
+/**
  * Message `messageId`'s index in thread `threadId`'s conversation, from the
  * same shared outline; null until the outline lists it. Orders the answers
  * of several replies (ui/answerSheet.ts).

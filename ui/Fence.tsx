@@ -9,7 +9,7 @@ import { useAnswerComposers } from "./answerSheet";
 import { AppBlock } from "./AppBlock";
 import { LiveUi, RenderFailure, type AnswerTarget } from "./LiveUi";
 import { useAssetLoader, useAudioLoader, useImageLoader, useLoadedData, useTextLoader } from "./useLoadedData";
-import { useReplyIndex, useSuperseded } from "./useSuperseded";
+import { useReplyIndex, useSuperseded, useUserMessageCount } from "./useSuperseded";
 import { useMotionScope } from "./components/motion";
 
 export type FenceLanguage = "ui" | "app";
@@ -103,9 +103,10 @@ export const Fence = memo(function Fence({
 /** Where a block's answers go in its thread (see AnswerTarget), for ```ui blocks and apps alike. */
 function useAnswerTarget(threadId: string, messageId: string, fence: number, actions: ThreadActions): AnswerTarget {
   const reply = useReplyIndex(threadId, messageId);
+  const userMessages = useUserMessageCount(threadId);
   return useMemo<AnswerTarget>(
-    () => ({ kind: "thread", threadId, messageId, fence, reply, send: (text) => actions.send(threadId, text) }),
-    [threadId, messageId, fence, reply, actions],
+    () => ({ kind: "thread", threadId, messageId, fence, reply, userMessages, send: (text) => actions.send(threadId, text) }),
+    [threadId, messageId, fence, reply, userMessages, actions],
   );
 }
 
@@ -127,9 +128,7 @@ function AppFence({
   actions: ThreadActions;
 }) {
   const answers = useAnswerTarget(threadId, messageId, fence, actions);
-  const superseded = useSuperseded(threadId, messageId);
-  // Null while BB's outline is read: an app's answers stay open until it says.
-  return <AppBlock html={code} ready={complete} stateKey={stateKey} answers={answers} superseded={superseded === true} />;
+  return <AppBlock html={code} ready={complete} stateKey={stateKey} answers={answers} />;
 }
 
 function UiFence({

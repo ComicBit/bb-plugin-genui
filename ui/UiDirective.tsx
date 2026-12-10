@@ -8,7 +8,7 @@ import type { rpcContract } from "../server";
 import { useAnswerComposers } from "./answerSheet";
 import { LiveUi, RenderFailure, type AnswerTarget } from "./LiveUi";
 import { useAssetLoader, useAudioLoader, useImageLoader, useLoadedData, useTextLoader } from "./useLoadedData";
-import { useReplyIndex, useSuperseded } from "./useSuperseded";
+import { useReplyIndex, useSuperseded, useUserMessageCount } from "./useSuperseded";
 import { useMotionScope } from "./components/motion";
 
 const UI_ID = /^[a-z0-9]{10}$/;
@@ -75,6 +75,7 @@ function StoredUi({
   const source = load.status === "ready" ? load.source : "";
   const compiled = useMemo(() => compile(source), [source]);
   const reply = useReplyIndex(threadId, messageId);
+  const userMessages = useUserMessageCount(threadId);
   const answers = useMemo<AnswerTarget>(
     () => ({
       kind: "thread",
@@ -82,11 +83,12 @@ function StoredUi({
       messageId,
       fence: 0,
       reply,
+      userMessages,
       send: async (text) => {
         await sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text, mentions: [] }] });
       },
     }),
-    [sdk, threadId, messageId, reply],
+    [sdk, threadId, messageId, reply, userMessages],
   );
   const data = useLoadedData({ threadId }, compiled.program);
   const loadImage = useImageLoader({ threadId }, `bb.genui.state:${id}`);

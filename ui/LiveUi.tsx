@@ -47,6 +47,8 @@ export type AnswerTarget =
       readonly fence: number;
       /** The message's index in the thread, once known (reply order of the answers). */
       readonly reply: number | null;
+      /** How many user messages the thread has, once known: one more after a draft emptied is its send. */
+      readonly userMessages: number | null;
       send(text: string): Promise<void>;
     }
   | { readonly kind: "gallery" };
@@ -95,9 +97,8 @@ export function LiveUi({
   loadAudio: UiRuntime["loadAudio"];
   loadAsset: UiRuntime["loadAsset"];
   /**
-   * A later user message exists in the thread (ui/useSuperseded.ts): answers
-   * staged in a draft that was sent count as sent. Null while that isn't
-   * known yet, when the block remembers no height.
+   * A later user message exists in the thread (ui/useSuperseded.ts); null
+   * while that isn't known yet, when the block remembers no height.
    */
   superseded?: boolean | null;
   threadId: UiRuntime["threadId"];
@@ -207,7 +208,7 @@ export function LiveUi({
     );
     return placed === -1 ? UNPLACED : placed;
   }, []);
-  const answers = useBlockAnswerTarget(target, stateKey, superseded === true, place);
+  const answers = useBlockAnswerTarget(target, stateKey, place);
 
   const { roots, diagnostics } = useMemo(() => evaluate(program, state, data), [program, state, data]);
   // Memoized elements let React skip the tree when only a parent re-renders.
@@ -279,16 +280,16 @@ export function LiveUi({
 export function useBlockAnswerTarget(
   target: AnswerTarget,
   stateKey: string,
-  superseded: boolean,
   position: (question: string) => number,
 ): Answers {
   const sheet = target.kind === "thread" ? sheetFor(target.threadId) : GALLERY_SHEET;
   const block = useBlockAnswers(sheet, stateKey);
   const mode: Answers["target"] = target.kind === "gallery" ? "gallery" : block.composer ? "composer" : "direct";
-  // A later user message after a draft emptied with this block's answers in it: they were sent.
+  // A user message that arrives after a draft emptied with answers in it was them (answerSheet.ts).
+  const userMessages = target.kind === "thread" ? target.userMessages : null;
   useEffect(() => {
-    if (superseded) sheet.supersede(stateKey);
-  }, [superseded, sheet, stateKey, block]);
+    if (userMessages !== null) sheet.countUserMessages(userMessages);
+  }, [userMessages, sheet]);
   const stage = useCallback(
     async (question: string, answer: { readonly text: string; readonly selection: Selection } | null) => {
       if (answer === null) {
