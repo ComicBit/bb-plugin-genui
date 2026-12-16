@@ -72,6 +72,26 @@ export const MOTION_SETTINGS = {
   },
 } as const;
 
+export const PROVIDER_SETTINGS = {
+  excludedProviders: {
+    type: "string",
+    label: "Excluded providers",
+    description:
+      "Comma-separated provider IDs (for example: pi, codex) that should not receive inline UI instructions or tools. Useful for fast or rate-limited coding providers where the ~15 KB UI prompt overhead is unwanted. Existing ui/app blocks still render in chat, and `bb genui ask` still works. Takes effect when a thread's next provider session starts.",
+    default: "",
+  },
+} as const;
+
+/** Parses comma- or whitespace-separated provider IDs (case-insensitive). */
+export function parseExcludedProviders(raw: string): Set<string> {
+  const ids = new Set<string>();
+  for (const part of raw.split(/[,\s]+/)) {
+    const id = part.trim().toLowerCase();
+    if (id.length > 0) ids.add(id);
+  }
+  return ids;
+}
+
 const storedUiSchema = z.object({ source: z.string() });
 
 // parseDataFile builds the value from JSON/CSV text and rejects anything
@@ -224,6 +244,11 @@ export const rpcContract = defineRpcContract({
 export default async function plugin(bb: BbPluginApi) {
   const web = createWebLookups(bb);
   bb.settings.define(MOTION_SETTINGS);
+  const providerSettings = bb.settings.define(PROVIDER_SETTINGS);
+  let excludedProviders = parseExcludedProviders((await providerSettings.get()).excludedProviders);
+  providerSettings.onChange((next) => {
+    excludedProviders = parseExcludedProviders(next.excludedProviders);
+  });
   /** Image searches and Wikipedia photos (Map places) for markdown renderings: the photo found, or null (none, or lookups off). */
   const findImage = {
     search: async (query: string) => {
@@ -289,9 +314,11 @@ export default async function plugin(bb: BbPluginApi) {
     // agent spawned (their reply goes back to that agent) and not threads a
     // plugin runs (workflows, automations), except the user's side chats and
     // the subthreads `bb genui ask` opens to try a prompt.
+    const excluded = excludedProviders.has(context.provider.id.toLowerCase());
     const forPerson =
       context.pluginMetadata.audience === "person" ||
-      (context.thread.parentThreadId === null &&
+      (!excluded &&
+        context.thread.parentThreadId === null &&
         (context.origin.pluginId === null || context.origin.pluginId === "side-chat"));
     personThreads.delete(context.thread.id);
     if (!forPerson) return { tools: [], skills: [] };
