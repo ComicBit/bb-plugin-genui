@@ -4,6 +4,12 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.3.3] - 2026-12-22
+
+### Changed
+- **Compressed SQLite snapshot storage:** Moved `Changes()` and `Commits()` snapshots out of BB's shared `plugin_kv` table into zlib-compressed `project_snapshots` rows inside `genui`'s own `data.db` (8 MB / 200-row LRU cap, 30-day TTL, ~3.8× smaller on real diffs). Existing `snapshot:*` rows in `plugin_kv` migrate automatically on load and are removed from `plugin_kv` after verification.
+- **Lower server latency and WAL churn:** Eliminated synchronous SQLite `UPDATE` writes on every web-cache hit (10-minute touch throttling + cached prepared statements + running byte totals), switched HTTP response decompression to async, tightened external lookup timeouts (`10s` images, `8s` JSON/tiles), coalesced concurrent `changes`/`commits` requests, capped `diffPatch` fan-out (`200 → 50`) with exact byte accounting, validated local images in `check_ui` without base64-encoding multi-MB data URLs, skipped redundant RPC refetches on scroll remounts for stored snapshots, and removed the unused `@radix-ui/react-checkbox` dependency.
+
 ## [0.3.2] - 2026-11-07
 
 ### Fixed
