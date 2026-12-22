@@ -19,6 +19,7 @@
 import { cliCommand, defineCli, defineRpcContract, PluginCliError, type BbPluginApi } from "@get-bb/plugin-sdk";
 import { z } from "zod";
 import {
+  checkThreadImage,
   listGallery,
   loadGalleryAsset,
   loadGalleryAudio,
@@ -31,6 +32,7 @@ import {
   readGallerySpec,
   sketchFontDataUrl,
 } from "./data-source";
+import { createPluginDbOpener } from "./db";
 import { checkApp, MAX_APP_CHARS } from "./core/appLint";
 import { checkSpec, renderReplyMarkdown } from "./fallback";
 import type { Value } from "./core/types";
@@ -52,6 +54,7 @@ import { AGENT_INSTRUCTIONS, AGENT_INSTRUCTIONS_WEB_OFF, CODE_WORK_INSTRUCTIONS,
 import { foundImageSchema, wikiPhotoSchema } from "./web/commons";
 import { locatedSchema } from "./web/geocode";
 import { createWebLookups, MAX_TILE_ZOOM } from "./web/lookups";
+import { createSqliteSnapshots, migrateKvSnapshots } from "./project/snapshots";
 import { createProjectSource, projectReader } from "./project/source";
 import { createEnvironmentsSource } from "./project/environments";
 import type { EnvironmentDetailResult } from "./core/environments";
@@ -222,7 +225,10 @@ export const rpcContract = defineRpcContract({
 });
 
 export default async function plugin(bb: BbPluginApi) {
-  const web = createWebLookups(bb);
+  const openDb = createPluginDbOpener(bb);
+  const web = createWebLookups(bb, openDb);
+  const sqliteSnapshots = createSqliteSnapshots(openDb);
+  void migrateKvSnapshots(bb.storage.kv, sqliteSnapshots, bb.log);
   bb.settings.define(MOTION_SETTINGS);
   /** Image searches and Wikipedia photos (Map places) for markdown renderings: the photo found, or null (none, or lookups off). */
   const findImage = {
@@ -235,7 +241,7 @@ export default async function plugin(bb: BbPluginApi) {
       return found.ok ? found.photo : null;
     },
   };
-  const project = createProjectSource(bb);
+  const project = createProjectSource(bb, sqliteSnapshots);
   const environments = createEnvironmentsSource(bb.sdk);
 
   bb.agents.registerTool({
@@ -258,7 +264,7 @@ export default async function plugin(bb: BbPluginApi) {
               (request) => loadThreadFile(bb, ctx.threadId, request.path, request),
               findImage,
               projectReader(project, environments, ctx.threadId),
-              (src) => loadThreadImage(bb, ctx.threadId, src),
+              (src) => checkThreadImage(bb, ctx.threadId, src),
             );
       return { content: [{ type: "text", text: report }], isError: !ok };
     },

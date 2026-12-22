@@ -195,6 +195,17 @@ describe("Changes", () => {
     }
     expect(calls.some((call) => call.method === "diffPatch")).toBe(false);
   });
+
+  it("coalesces concurrent snapshot reads for the same block", async () => {
+    const { source, calls } = fakeBb();
+    const keep = { blockKey: "bb.genui.state:msg#ui#coalesce", refresh: false };
+    const [first, second] = await Promise.all([
+      source.changes("thr_mine00", { kind: "uncommitted" }, null, keep),
+      source.changes("thr_mine00", { kind: "uncommitted" }, null, keep),
+    ]);
+    expect(second).toEqual(first);
+    expect(calls.filter((call) => call.method === "diffFiles")).toHaveLength(1);
+  });
 });
 
 describe("diff queries", () => {

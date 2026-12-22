@@ -7,15 +7,20 @@ import { lookup as dnsLookup, type LookupAddress } from "node:dns";
 import type { IncomingHttpHeaders } from "node:http";
 import { Agent, request } from "node:https";
 import { isIP, type LookupFunction } from "node:net";
-import { brotliDecompressSync, gunzipSync, inflateSync } from "node:zlib";
+import { promisify } from "node:util";
+import { brotliDecompress, gunzip, inflate } from "node:zlib";
 import { isPublicAddress } from "./address";
+
+const gunzipAsync = promisify(gunzip);
+const inflateAsync = promisify(inflate);
+const brotliDecompressAsync = promisify(brotliDecompress);
 
 /** Names this plugin to every service, as their usage policies require. */
 export const USER_AGENT = "bb-plugin-genui/0.1 (Generative UI plugin for bb; https://getbb.app)";
 
 const MAX_REDIRECTS = 5;
 /** A connection that goes quiet this long is dropped, whatever the overall deadline. */
-const IDLE_MS = 8_000;
+const IDLE_MS = 5_000;
 
 export interface GetOptions {
   /** The Accept header. */
@@ -23,6 +28,8 @@ export interface GetOptions {
   readonly maxBytes: number;
   /** Deadline for the whole request, redirects included. */
   readonly timeoutMs: number;
+  /** Request compressed responses (gzip/deflate/br) for text/JSON endpoints. */
+  readonly compress?: boolean;
   /** Extra request headers (conditional-request validators). */
   readonly headers?: Readonly<Record<string, string>>;
 }
@@ -95,8 +102,8 @@ function failure(cause: unknown, deadline: AbortSignal): string {
   return cause instanceof Error ? cause.message : String(cause);
 }
 
-/** Undoes a Content-Encoding a server applied despite `Accept-Encoding: identity`, within the size cap. */
-function decode(body: Buffer, encoding: string | undefined, maxBytes: number): Buffer {
+/** Undoes Content-Encoding on the libuv thread pool within the size cap so decompression never blocks the event loop. */
+async function decode(body: Buffer, encoding: string | undefined, maxBytes: number): Promise<Buffer> {
   const options = { maxOutputLength: maxBytes };
   switch ((encoding ?? "identity").trim().toLowerCase()) {
     case "identity":
@@ -104,11 +111,11 @@ function decode(body: Buffer, encoding: string | undefined, maxBytes: number): B
       return body;
     case "gzip":
     case "x-gzip":
-      return gunzipSync(body, options);
+      return await gunzipAsync(body, options);
     case "deflate":
-      return inflateSync(body, options);
+      return await inflateAsync(body, options);
     case "br":
-      return brotliDecompressSync(body, options);
+      return await brotliDecompressAsync(body, options);
     default:
       throw new Error(`unsupported content encoding ${encoding}`);
   }
@@ -134,7 +141,7 @@ function hop(url: URL, options: GetOptions, deadline: AbortSignal): Promise<Hop>
         headers: {
           "user-agent": USER_AGENT,
           accept: options.accept,
-          "accept-encoding": "identity",
+          "accept-encoding": options.compress ? "gzip, deflate, br" : "identity",
           ...options.headers,
         },
       },
@@ -169,12 +176,10 @@ function hop(url: URL, options: GetOptions, deadline: AbortSignal): Promise<Hop>
           }
         });
         res.on("end", () => {
-          try {
-            const body = decode(Buffer.concat(chunks), res.headers["content-encoding"], options.maxBytes);
-            settle({ kind: "done", status: status === 304 ? 304 : 200, headers: res.headers, body });
-          } catch (cause) {
-            settle({ kind: "failed", error: failure(cause, deadline) });
-          }
+          void decode(Buffer.concat(chunks), res.headers["content-encoding"], options.maxBytes).then(
+            (body) => settle({ kind: "done", status: status === 304 ? 304 : 200, headers: res.headers, body }),
+            (cause) => settle({ kind: "failed", error: failure(cause, deadline) }),
+          );
         });
         res.on("error", (cause) => settle({ kind: "failed", error: failure(cause, deadline) }));
         res.on("close", () => settle({ kind: "failed", error: "the connection closed early" }));

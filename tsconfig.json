@@ -23,6 +23,7 @@
   },
   "include": [
     "server.ts",
+    "db.ts",
     "data-source.ts",
     "fallback.ts",
     "app.tsx",

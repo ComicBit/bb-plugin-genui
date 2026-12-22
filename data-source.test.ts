@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { readFileSync } from "node:fs";
-import { loadGalleryAsset, loadThreadAudio, loadThreadFile, loadThreadImage, MAX_AUDIO_BYTES, MAX_DATA_BYTES, MAX_IMAGE_BYTES } from "./data-source";
+import { checkThreadImage, loadGalleryAsset, loadThreadAudio, loadThreadFile, loadThreadImage, MAX_AUDIO_BYTES, MAX_DATA_BYTES, MAX_IMAGE_BYTES } from "./data-source";
 import { checkSpec } from "./fallback";
 
 const WORKSPACE = "/work/repo";
@@ -151,6 +151,33 @@ describe("check_ui image access", () => {
     const large = await check('Gallery(["shots/large.png"])');
     expect(large.ok).toBe(false);
     expect(large.report).toContain(`${MAX_IMAGE_BYTES}-byte limit`);
+  });
+
+  it("checks image readability and caches thread roots without redundant SDK lookups", async () => {
+    let rootReads = 0;
+    const bb = {
+      sdk: {
+        threads: {
+          get: async () => {
+            rootReads += 1;
+            return { id: "thr_1", environment: { id: "env_1", path: WORKSPACE, hostId: "host_1" } };
+          },
+          storageLocation: async () => ({ storageRootPath: STORAGE, hostId: "host_1" }),
+        },
+        files: {
+          read: async ({ path }: { path: string }) => {
+            if (path.endsWith("ok.svg")) {
+              return { path, content: "<svg/>", contentEncoding: "utf8", sizeBytes: 6, sha256: "x" };
+            }
+            throw Object.assign(new Error("missing"), { status: 404 });
+          },
+        },
+      },
+    } as unknown as BbPluginApi;
+    expect(await checkThreadImage(bb, "thr_1", "ok.svg")).toEqual({ ok: true });
+    expect(await checkThreadImage(bb, "thr_1", "missing.png")).toEqual({ ok: false, error: "file not found" });
+    expect(await checkThreadImage(bb, "thr_1", "notes.txt")).toMatchObject({ ok: false });
+    expect(rootReads).toBe(1);
   });
 });
 

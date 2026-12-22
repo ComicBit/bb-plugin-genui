@@ -99,6 +99,7 @@ const DETAIL_CONCURRENCY = 3;
 
 /** How long a thread's project is reused before asking BB again. */
 const PROJECT_CACHE_MS = 60_000;
+const MAX_PROJECT_CACHE = 500;
 
 export interface EnvironmentsSource {
   /** The list with threads; `withDetails` also reads the detail of the environments the default view shows (markdown). */
@@ -297,7 +298,9 @@ export function createEnvironmentsSource(sdk: Sdk): EnvironmentsSource {
     }
     if (thread.deletedAt !== null) return failure("not-found", "This thread was deleted");
     const own = { at: Date.now(), projectId: thread.projectId, environmentId: thread.environmentId };
+    projects.delete(threadId);
     projects.set(threadId, own);
+    if (projects.size > MAX_PROJECT_CACHE) projects.delete(projects.keys().next().value as string);
     return { ok: true as const, ...own };
   }
 

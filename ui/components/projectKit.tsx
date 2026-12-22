@@ -53,7 +53,18 @@ export type Query<T> =
   | { readonly status: "ready"; readonly answer: T; readonly refreshing: boolean };
 
 /** The last answer per query key, so a block BB remounts (scrolling, reloads of the timeline) shows it at once. */
+const MAX_LAST_ANSWERS = 200;
 const lastAnswers = new Map<string, unknown>();
+
+function rememberAnswer(key: string, answer: unknown): void {
+  lastAnswers.delete(key);
+  lastAnswers.set(key, answer);
+  if (lastAnswers.size > MAX_LAST_ANSWERS) lastAnswers.delete(lastAnswers.keys().next().value as string);
+}
+
+function isStoredSnapshot(answer: unknown): boolean {
+  return typeof answer === "object" && answer !== null && "ok" in answer && (answer as { ok: unknown }).ok === true && (answer as { stored?: unknown }).stored === true;
+}
 
 function failed(cause: unknown): ProjectFailure {
   return { ok: false, reason: "unavailable", message: cause instanceof Error ? cause.message : String(cause) };
@@ -89,19 +100,21 @@ export function useProjectQuery<T extends { readonly ok: boolean }>(
   }, []);
   const show = useCallback(
     (answer: T) => {
-      lastAnswers.set(key, answer);
+      rememberAnswer(key, answer);
       setState((current) => (current.key === key ? { key, query: { status: "ready", answer, refreshing: false } } : current));
     },
     [key],
   );
 
   useEffect(() => {
+    // Stored Changes/Commits snapshots are immutable until explicitly refreshed; skip redundant RPCs on scroll remounts.
+    if (isStoredSnapshot(lastAnswers.get(key))) return;
     let current = true;
     void ask(false).then((answer) => current && show(answer));
     return () => {
       current = false;
     };
-  }, [ask, show]);
+  }, [ask, key, show]);
 
   const query = state.key === key ? state.query : { status: "loading" as const };
   const answer = query.status === "ready" ? query.answer : null;

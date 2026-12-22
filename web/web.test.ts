@@ -267,4 +267,23 @@ describe("WebCache", () => {
     expect(cache.get("d")).not.toBeNull();
     expect(cache.size()).toBeLessThanOrEqual(4_000 * 0.8);
   });
+
+  it("skips used_at updates within touchIntervalMs and tracks replaced bytes", () => {
+    const db = new Database(":memory:");
+    for (const statement of CACHE_MIGRATIONS) db.exec(statement);
+    const clock = { now: 1_000 };
+    const cache = new WebCache(() => db, 100_000, () => clock.now, 60_000);
+    cache.put("a", Buffer.alloc(100), "", 10_000);
+    const sizeAfterFirst = cache.size();
+    cache.put("a", Buffer.alloc(300), "", 10_000);
+    expect(cache.size()).toBe(sizeAfterFirst + 200);
+
+    clock.now = 10_000;
+    cache.get("a");
+    expect((db.prepare("SELECT used_at FROM web_cache WHERE key = 'a'").get() as { used_at: number }).used_at).toBe(1_000);
+
+    clock.now = 65_000;
+    cache.get("a");
+    expect((db.prepare("SELECT used_at FROM web_cache WHERE key = 'a'").get() as { used_at: number }).used_at).toBe(65_000);
+  });
 });

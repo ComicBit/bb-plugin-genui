@@ -94,19 +94,42 @@ function contains(root: string, target: string): boolean {
   return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
 }
 
-async function threadRoots(bb: BbPluginApi, threadId: string): Promise<{ workspace: Root | null; storage: Root | null }> {
-  const [thread, storage] = await Promise.all([
-    bb.sdk.threads.get({ threadId, include: "environment" }),
-    bb.sdk.threads.storageLocation({ threadId }).catch(() => null),
-  ]);
-  const environment = "environment" in thread ? thread.environment : null;
-  return {
-    workspace:
-      typeof environment?.path === "string" && typeof environment.hostId === "string"
-        ? { path: environment.path, hostId: environment.hostId }
-        : null,
-    storage: storage === null ? null : { path: storage.storageRootPath, hostId: storage.hostId },
-  };
+const THREAD_ROOTS_TTL_MS = 30_000;
+const MAX_THREAD_ROOTS = 200;
+
+type ThreadRootsValue = { workspace: Root | null; storage: Root | null };
+const rootsCache = new WeakMap<BbPluginApi, Map<string, { at: number; value: Promise<ThreadRootsValue> }>>();
+
+async function threadRoots(bb: BbPluginApi, threadId: string): Promise<ThreadRootsValue> {
+  let cache = rootsCache.get(bb);
+  if (cache === undefined) {
+    cache = new Map();
+    rootsCache.set(bb, cache);
+  }
+  const cached = cache.get(threadId);
+  if (cached !== undefined && Date.now() - cached.at < THREAD_ROOTS_TTL_MS) return cached.value;
+  const value = (async () => {
+    const [thread, storage] = await Promise.all([
+      bb.sdk.threads.get({ threadId, include: "environment" }),
+      bb.sdk.threads.storageLocation({ threadId }).catch(() => null),
+    ]);
+    const environment = "environment" in thread ? thread.environment : null;
+    return {
+      workspace:
+        typeof environment?.path === "string" && typeof environment.hostId === "string"
+          ? { path: environment.path, hostId: environment.hostId }
+          : null,
+      storage: storage === null ? null : { path: storage.storageRootPath, hostId: storage.hostId },
+    };
+  })();
+  cache.delete(threadId);
+  cache.set(threadId, { at: Date.now(), value });
+  if (cache.size > MAX_THREAD_ROOTS) cache.delete(cache.keys().next().value as string);
+  // Drop rejected lookups so a transient error doesn't stick for 30s.
+  void value.catch(() => {
+    if (cache!.get(threadId)?.value === value) cache!.delete(threadId);
+  });
+  return value;
 }
 
 /** Reads one file of the thread's workspace, thread storage or /tmp; failures are values, never throws. */
@@ -208,6 +231,20 @@ export function loadThreadFile(
 export function loadThreadImage(bb: BbPluginApi, threadId: string, requested: string): Promise<LoadedImage> {
   const read: FileReader = (target, maxBytes) => readThreadFile(bb, threadId, target, maxBytes);
   return loadMediaWith(read, requested, IMAGE_TYPES, MAX_IMAGE_BYTES, "images");
+}
+
+/** Validates that Image(path) is allowed, readable and within the image byte limit without base64/data-URL allocation. */
+export async function checkThreadImage(
+  bb: BbPluginApi,
+  threadId: string,
+  requested: string,
+): Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }> {
+  const extension = /\.([^./\\]+)$/.exec(requested)?.[1].toLowerCase();
+  if (extension === undefined || !Object.hasOwn(IMAGE_TYPES, extension)) {
+    return { ok: false, error: `only ${Object.keys(IMAGE_TYPES).join(", ")} images can be shown` };
+  }
+  const file = await readThreadFile(bb, threadId, requested, MAX_IMAGE_BYTES);
+  return file.ok ? { ok: true } : file;
 }
 
 /** Reads one audio file for a thread (a Transcript's recording) as a data URL. Failures are values. */

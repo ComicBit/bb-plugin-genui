@@ -29,8 +29,17 @@ import {
   type ThreadsResult,
 } from "../core/project";
 import { lastMessage, pendingAsk, workersByParent, type LastMessage } from "../core/thread-activity";
-import type { EnvironmentsSource } from "./environments";
-import { createSnapshots, fitChanges, PATCH_BYTES, SNAPSHOT_BYTES, snapshotKey, type SnapshotStorage } from "./snapshots";
+import { mapLimit, type EnvironmentsSource } from "./environments";
+import {
+  createSnapshots,
+  fitChanges,
+  jsonBytes,
+  PATCH_BYTES,
+  SNAPSHOT_BYTES,
+  snapshotKey,
+  type Snapshots,
+  type SnapshotStorage,
+} from "./snapshots";
 
 /** Keep what is shown in this reply block (`blockKey`), or replace what was kept (`refresh`). */
 export interface Keep {
@@ -75,11 +84,21 @@ export const MAX_SUBTHREADS = 200;
 /** Patches requested per diffPatch call while filling a snapshot. */
 const PATCH_BATCH = 25;
 
-/** Most on-demand patches a snapshot asks BB for. */
-const MAX_SNAPSHOT_PATCH_FILES = 200;
+/** Most on-demand patches a snapshot asks BB for (2 batches max). */
+const MAX_SNAPSHOT_PATCH_FILES = 50;
+
+/** Max concurrent SDK reads while enriching subthreads or resolving running parents. */
+const THREAD_CONCURRENCY = 8;
 
 /** How long provider names and thread models are reused before asking BB again. */
 const CACHE_MS = 60_000;
+
+/** How long a thread's environment id and environment record are reused before asking BB again. */
+const ENV_CACHE_MS = 30_000;
+
+/** Most threads whose model or environment is kept between reads. */
+const MODEL_CACHE = 500;
+const ENV_CACHE = 200;
 
 /** Most threads whose latest message is kept between reads. */
 const MESSAGE_CACHE = 500;
@@ -203,21 +222,6 @@ async function threadEnvironment(
   return { ok: true, environmentId: thread.environmentId };
 }
 
-/** The checkout's status measured against its merge-base branch (the environment's own, else the default branch). */
-async function workspaceStatus(sdk: Sdk, environmentId: string) {
-  const environment = await sdk.environments.get({ environmentId });
-  if (!environment.isGitRepo) return failure("not-git", "This thread's environment isn't a git checkout");
-  let base = environment.mergeBaseBranch ?? environment.defaultBranch;
-  let status = await sdk.environments.status({ environmentId, ...(base === null ? {} : { mergeBaseBranch: base }) });
-  if (status.outcome !== "available") return outcomeFailure(status);
-  if (base === null) {
-    base = status.workspace.branch.defaultBranch;
-    status = await sdk.environments.status({ environmentId, mergeBaseBranch: base });
-    if (status.outcome !== "available") return outcomeFailure(status);
-  }
-  return { ok: true as const, base, workspace: status.workspace };
-}
-
 /** What BB says is checked out (environments.status `workspace.checkout`). */
 type Checkout =
   | { readonly kind: "branch"; readonly branchName: string; readonly headSha: string | null }
@@ -266,15 +270,60 @@ function patchTarget(query: DiffQuery) {
   }
 }
 
-export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = bb.storage.kv): ProjectSource {
+function isSnapshots(value: SnapshotStorage | Snapshots): value is Snapshots {
+  return "readChanges" in value && "writeChanges" in value;
+}
+
+export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage | Snapshots = bb.storage.kv): ProjectSource {
   const sdk = bb.sdk;
-  const snapshots = createSnapshots(storage);
+  const snapshots = isSnapshots(storage) ? storage : createSnapshots(storage);
+
+  const threadEnvCache = new Map<string, { at: number; environmentId: string }>();
+  const envCache = new Map<string, { at: number; env: Awaited<ReturnType<Sdk["environments"]["get"]>> }>();
+  const inFlightChanges = new Map<string, Promise<ChangesResult>>();
+  const inFlightCommits = new Map<string, Promise<CommitsResult>>();
+
+  function setBounded<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+    map.delete(key);
+    map.set(key, value);
+    if (map.size > max) map.delete(map.keys().next().value as K);
+  }
+
+  async function cachedThreadEnvironment(threadId: string): Promise<{ readonly ok: true; readonly environmentId: string } | ProjectFailure> {
+    if (!THREAD_ID.test(threadId)) return failure("invalid", `"${threadId}" is not a thread id`);
+    const cached = threadEnvCache.get(threadId);
+    if (cached !== undefined && Date.now() - cached.at < ENV_CACHE_MS) return { ok: true, environmentId: cached.environmentId };
+    const resolved = await threadEnvironment(sdk, threadId);
+    if (resolved.ok) setBounded(threadEnvCache, threadId, { at: Date.now(), environmentId: resolved.environmentId }, MODEL_CACHE);
+    return resolved;
+  }
+
+  async function cachedWorkspaceStatus(environmentId: string) {
+    const cached = envCache.get(environmentId);
+    let environment: Awaited<ReturnType<Sdk["environments"]["get"]>>;
+    if (cached !== undefined && Date.now() - cached.at < ENV_CACHE_MS) {
+      environment = cached.env;
+    } else {
+      environment = await sdk.environments.get({ environmentId });
+      setBounded(envCache, environmentId, { at: Date.now(), env: environment }, ENV_CACHE);
+    }
+    if (!environment.isGitRepo) return failure("not-git", "This thread's environment isn't a git checkout");
+    let base = environment.mergeBaseBranch ?? environment.defaultBranch;
+    let status = await sdk.environments.status({ environmentId, ...(base === null ? {} : { mergeBaseBranch: base }) });
+    if (status.outcome !== "available") return outcomeFailure(status);
+    if (base === null) {
+      base = status.workspace.branch.defaultBranch;
+      status = await sdk.environments.status({ environmentId, mergeBaseBranch: base });
+      if (status.outcome !== "available") return outcomeFailure(status);
+    }
+    return { ok: true as const, base, workspace: status.workspace };
+  }
 
   /** The diff query for a thread's target, with the environment it runs in. */
   async function resolveDiff(threadId: string, target: ChangesTarget) {
-    const environment = await threadEnvironment(sdk, threadId);
+    const environment = await cachedThreadEnvironment(threadId);
     if (!environment.ok) return environment;
-    const status = await workspaceStatus(sdk, environment.environmentId);
+    const status = await cachedWorkspaceStatus(environment.environmentId);
     if (!status.ok) return status;
     const { workspace, base } = status;
     const resolved = diffQuery(target, workspace.checkout, base, workspace.mergeBase?.commits ?? []);
@@ -282,15 +331,21 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
     return { ok: true as const, environmentId: environment.environmentId, ...resolved };
   }
 
-  /** On-demand patches for a snapshot, in file order, until they'd no longer fit. */
-  async function snapshotPatches(environmentId: string, query: DiffQuery, files: readonly ChangedFile[]): Promise<FilePatch[]> {
+  /** On-demand patches for a snapshot, in file order, until the remaining byte budget is spent. */
+  async function snapshotPatches(
+    environmentId: string,
+    query: DiffQuery,
+    files: readonly ChangedFile[],
+    remainingBytes: number,
+  ): Promise<FilePatch[]> {
+    if (remainingBytes <= 0) return [];
     const wanted = files
       .filter((file) => file.diff === "on-demand" && isRepositoryPath(file.path))
       .slice(0, MAX_SNAPSHOT_PATCH_FILES)
       .map((file) => file.path);
     const found: FilePatch[] = [];
-    let bytes = 0;
-    for (let start = 0; start < wanted.length && bytes < SNAPSHOT_BYTES; start += PATCH_BATCH) {
+    let used = 0;
+    for (let start = 0; start < wanted.length && used < remainingBytes; start += PATCH_BATCH) {
       const answer = await sdk.environments.diffPatch({
         environmentId,
         paths: wanted.slice(start, start + PATCH_BATCH),
@@ -298,8 +353,11 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
       });
       if (answer.outcome !== "available") break;
       for (const patch of answer.patches) {
-        found.push(patch);
-        if (patch.patch.length <= PATCH_BYTES) bytes += patch.patch.length;
+        const size = jsonBytes(patch) + 1;
+        if (size <= PATCH_BYTES && used + size <= remainingBytes) {
+          found.push(patch);
+          used += size;
+        }
       }
     }
     return found;
@@ -331,13 +389,20 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
       stored: false,
     };
     if (!keep) return view;
-    return fitChanges(view, [...patches, ...(await snapshotPatches(environmentId, query, files))]);
+    const baseUsed = jsonBytes({ ...view, patches: [] });
+    let inlineUsed = 0;
+    for (const patch of patches) {
+      const size = jsonBytes(patch) + 1;
+      if (size <= PATCH_BYTES && baseUsed + inlineUsed + size <= SNAPSHOT_BYTES) inlineUsed += size;
+    }
+    const remaining = SNAPSHOT_BYTES - baseUsed - inlineUsed;
+    return fitChanges(view, [...patches, ...(await snapshotPatches(environmentId, query, files, remaining))]);
   }
 
   async function liveCommits(threadId: string): Promise<CommitsResult> {
-    const environment = await threadEnvironment(sdk, threadId);
+    const environment = await cachedThreadEnvironment(threadId);
     if (!environment.ok) return environment;
-    const status = await workspaceStatus(sdk, environment.environmentId);
+    const status = await cachedWorkspaceStatus(environment.environmentId);
     if (!status.ok) return status;
     const { workspace, base } = status;
     const checkout = workspace.checkout;
@@ -386,7 +451,7 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
     const options = await sdk.threads.defaultExecutionOptions({ threadId }).catch(() => null);
     const reasoning = options?.reasoningLevel;
     const entry = { at: Date.now(), model: options?.model || null, reasoning: reasoning === undefined || reasoning === "none" ? null : reasoning };
-    models.set(threadId, entry);
+    setBounded(models, threadId, entry, MODEL_CACHE);
     return entry;
   }
 
@@ -419,16 +484,14 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
     const running = await sdk.threads.listRunning().catch(() => []);
     const ids = new Set(running.map((thread) => thread.id));
     for (const id of runningParents.keys()) if (!ids.has(id)) runningParents.delete(id);
-    const parents = await Promise.all(
-      [...ids].map(async (id) => {
-        const known = runningParents.get(id);
-        if (known !== undefined) return known;
-        const thread = await sdk.threads.get({ threadId: id }).catch(() => null);
-        if (thread === null) return null;
-        runningParents.set(id, thread.parentThreadId);
-        return thread.parentThreadId;
-      }),
-    );
+    const parents = await mapLimit([...ids], THREAD_CONCURRENCY, async (id) => {
+      const known = runningParents.get(id);
+      if (known !== undefined) return known;
+      const thread = await sdk.threads.get({ threadId: id }).catch(() => null);
+      if (thread === null) return null;
+      runningParents.set(id, thread.parentThreadId);
+      return thread.parentThreadId;
+    });
     return workersByParent(parents);
   }
 
@@ -493,13 +556,20 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
         if (keep === null || target.kind === "commit") return await liveChanges(threadId, target, paths, false);
         const request: ProjectRequest = { kind: "changes", target, paths };
         const key = snapshotKey(threadId, keep.blockKey, request);
-        if (!keep.refresh) {
-          const kept = await snapshots.readChanges(key, threadId);
-          if (kept !== null) return kept;
-        }
-        const view = await liveChanges(threadId, target, paths, true);
-        if (view.ok) await snapshots.writeChanges(key, threadId, view);
-        return view;
+        const flightKey = `${key}\0${keep.refresh ? "1" : "0"}`;
+        const active = inFlightChanges.get(flightKey);
+        if (active !== undefined) return await active;
+        const work = (async (): Promise<ChangesResult> => {
+          if (!keep.refresh) {
+            const kept = await snapshots.readChanges(key, threadId);
+            if (kept !== null) return kept;
+          }
+          const view = await liveChanges(threadId, target, paths, true);
+          if (view.ok) await snapshots.writeChanges(key, threadId, view);
+          return view;
+        })().finally(() => inFlightChanges.delete(flightKey));
+        inFlightChanges.set(flightKey, work);
+        return await work;
       } catch (cause) {
         return failure("unavailable", `BB couldn't read the changes: ${errorMessage(cause)}`);
       }
@@ -528,15 +598,22 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
       try {
         if (keep === null) return await liveCommits(threadId);
         const key = snapshotKey(threadId, keep.blockKey, { kind: "commits" });
-        if (!keep.refresh) {
-          const kept = await snapshots.readCommits(key, threadId);
-          if (kept !== null) return kept;
-        }
-        const view = await liveCommits(threadId);
-        if (!view.ok) return view;
-        const stored: CommitsView = { ...view, stored: true };
-        await snapshots.writeCommits(key, threadId, stored);
-        return stored;
+        const flightKey = `${key}\0${keep.refresh ? "1" : "0"}`;
+        const active = inFlightCommits.get(flightKey);
+        if (active !== undefined) return await active;
+        const work = (async (): Promise<CommitsResult> => {
+          if (!keep.refresh) {
+            const kept = await snapshots.readCommits(key, threadId);
+            if (kept !== null) return kept;
+          }
+          const view = await liveCommits(threadId);
+          if (!view.ok) return view;
+          const stored: CommitsView = { ...view, stored: true };
+          await snapshots.writeCommits(key, threadId, stored);
+          return stored;
+        })().finally(() => inFlightCommits.delete(flightKey));
+        inFlightCommits.set(flightKey, work);
+        return await work;
       } catch (cause) {
         return failure("unavailable", `BB couldn't read the commits: ${errorMessage(cause)}`);
       }
@@ -544,11 +621,17 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
 
     async pullRequest(threadId) {
       try {
-        const environment = await threadEnvironment(sdk, threadId);
+        const environment = await cachedThreadEnvironment(threadId);
         if (!environment.ok) return environment;
+        const cached = envCache.get(environment.environmentId);
         const [answer, env] = await Promise.all([
           sdk.environments.pullRequest({ environmentId: environment.environmentId }),
-          sdk.environments.get({ environmentId: environment.environmentId }),
+          cached !== undefined && Date.now() - cached.at < ENV_CACHE_MS
+            ? Promise.resolve(cached.env)
+            : sdk.environments.get({ environmentId: environment.environmentId }).then((fetched) => {
+                setBounded(envCache, environment.environmentId, { at: Date.now(), env: fetched }, ENV_CACHE);
+                return fetched;
+              }),
         ]);
         if (answer.outcome === "unavailable") return failure("unavailable", answer.message);
         return {
@@ -580,22 +663,20 @@ export function createProjectSource(bb: BbPluginApi, storage: SnapshotStorage = 
           return {
             ok: true,
             mode: "subthreads",
-            threads: await Promise.all(children.slice(0, MAX_SUBTHREADS).map((thread) => threadInfo(thread, workers))),
+            threads: await mapLimit(children.slice(0, MAX_SUBTHREADS), THREAD_CONCURRENCY, (thread) => threadInfo(thread, workers)),
             truncated: children.length > MAX_SUBTHREADS,
             fetchedAt: Date.now(),
           };
         }
         const workers = runningWorkers();
-        const threads = await Promise.all(
-          ids.map(async (id) => {
-            const missing = { found: false as const, id };
-            if (!THREAD_ID.test(id)) return missing;
-            const thread = await sdk.threads.get({ threadId: id }).catch(() => null);
-            // Another project's thread is as invisible here as an unknown one.
-            if (thread === null || thread.deletedAt !== null || thread.projectId !== own.projectId) return missing;
-            return threadInfo(thread, await workers);
-          }),
-        );
+        const threads = await mapLimit(ids, THREAD_CONCURRENCY, async (id) => {
+          const missing = { found: false as const, id };
+          if (!THREAD_ID.test(id)) return missing;
+          const thread = await sdk.threads.get({ threadId: id }).catch(() => null);
+          // Another project's thread is as invisible here as an unknown one.
+          if (thread === null || thread.deletedAt !== null || thread.projectId !== own.projectId) return missing;
+          return threadInfo(thread, await workers);
+        });
         return { ok: true, mode: "ids", threads, truncated: false, fetchedAt: Date.now() };
       } catch (cause) {
         return failure("unavailable", `BB couldn't read the threads: ${errorMessage(cause)}`);
