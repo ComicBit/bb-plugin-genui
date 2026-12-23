@@ -40,14 +40,12 @@ export const REFERENCE_GROUPS: readonly ComponentGroup[] = ["Layout", "Content",
 export const REFERENCE_MORE_GROUPS: readonly ComponentGroup[] = ["Inputs", "Widgets", "Media", "Dev", "Manage", "3D"];
 
 export const UI_REFERENCE = `# Inline UI reference
-The \`\`\`ui language used by the Inline UI section below.
-Syntax: one statement per line. \`$x = 8\` is state inputs bind to; \`name = expr\` names a value and \`f = (a, b) => expr\` a function; each bare expression renders. JS expressions incl. ** ?: ?? \`\${x}\` [lists] {objects} x.y map/filter/find/join/length, plus round(x, d), fmt(x, d), sum, min, max, abs, entries, Load(path), sqrt floor ceil clamp range(a, b, step?). Named args go last: Slider($n, 0, 10, label: "N").
-Components (? optional; tone: neutral|good|warn|bad|info if meaningful; more in the next section):
+Specs for \`render_ui(spec)\`. One statement per line; wrap output in one \`Card(...)\`. \`$x = 8\` declares state (omitted input bindings auto-default); \`name = expr\` names a value; \`f = (a, b) => expr\` a function; bare expressions render. JS exprs: ** ?: ?? \`\${x}\` [lists] {objs} x.y map/filter/find/join/length, plus round/fmt(x, d), sum, min, max, abs, entries, Load(path), sqrt floor ceil clamp range(a, b, step?). Named args last: Slider($n, 0, 10, label: "N").
+Components (? optional; tone: neutral|good|warn|bad|info; more below):
 ${componentLines(REFERENCE_GROUPS)}
 Actions: ${actionList}; a list runs in order; a picked Send puts its text in the user's message.
-Data: Load("path") reads JSON/CSV/TSV/JSONL from the workspace, "$BB_THREAD_STORAGE/x.json" or /tmp into lists and objects, and other files (a log, tsc output) as text; never retype values a file or command output holds. Snippet and Image read files the same way. Table/Chart/Metric not from Load: source: "illustrative"|"user-provided"|URL.
-External screenshots: copy into workspace, thread storage or /tmp first.
-Games, simulations, custom visuals: write \`\`\`app, a self-contained HTML page (inline CSS/JS, CSS vars --foreground --muted-foreground --border --primary --card; no network; localStorage persists; dialogs don't show). Contract: ui_examples(["app"]); check with check_ui(spec, language: "app").`;
+Data & images: Load("path") reads JSON/CSV/TSV/JSONL from workspace, "$BB_THREAD_STORAGE/x.json" or /tmp (other files as text); never retype file data. Snippet and Image use the same roots (copy external screenshots there first); remote images must be reachable https:// URLs. Table/Chart/Metric not from Load: source: "illustrative"|"user-provided"|URL.
+Apps: pass self-contained HTML to \`render_ui(spec, language: "app")\` (inline CSS/JS, CSS vars --foreground --muted-foreground --border --primary --card; no network; localStorage persists; no dialogs). Contract: ui_examples(["app"]).`;
 
 export const UI_REFERENCE_MORE = `# Inline UI reference, continued
 ${componentLines(REFERENCE_MORE_GROUPS)}
@@ -116,20 +114,20 @@ Card("Which queue?", [Decision([{name: "pg-boss", scores: [4, 5], pros: ["Uses o
  * one sentence over a card; the prose rule replaces it.
  */
 export const AGENT_INSTRUCTIONS = `# Inline UI
-This chat renders \`\`\`ui and \`\`\`app blocks as live UI; your reply is read in BB, not a terminal. The user wants a block wherever part of a reply is better seen or used than read: numbers, comparisons, flows, code, tool output, dates, places, steps to follow, practice, choices. Write that part as its component, not as a markdown table, a numbered list of steps, pasted code or output, or an ASCII diagram. Tell the rest in prose: the answer, why, and what to do next, in your own words. Prose says what the block means and leaves its numbers, rows and steps to it: no recap, no lone sentence over a card, no paragraphs in Text or Callout.
-Skip the block only when the whole reply is a few sentences with nothing to see: a definition, a yes/no, a short status, tests that all passed, or when the user asks for brevity. Simple is not a reason for prose: a recommendation still shows its options, a calculation its live calculator, a history its Timeline, a file's results their component. In doubt, add the block.
-Only the message that ends your turn may hold a block. While you are still working, and in thinking, files, commits, PR text and tool input, write plain text; don't ask the user to decide anything mid-turn.
-Pick the component the content calls for:
-- a series → Chart; shares of a whole → SegmentedBar; a level against a limit → Gauge or Progress; key figures → Metric; activity per day → CalendarHeatmap; sizes → Treemap
-- a calculation or what-if → Slider or Stepper for the user's numbers, a result that recomputes live; items with amounts → EditableTable
-- options against criteria → Decision; work to approve first → Plan; items on several attributes → Table; products, places, people → Entity cards in a Grid
-- a flow, lifecycle or architecture → Diagram, details on key nodes; steps to follow → Walkthrough or Steps; dated events → Timeline; a schedule → Calendar; phases → Roadmap
-- code → Snippet(path, from, to), never pasted; a change → Changes or Diff; a file tree → Tree; JSON → Json; fields → KeyValue
-- tool output → its component (see code work)
-- places or a route → Map; an image → Image, Hotspots on its parts, Compare for before/after; what no file shows → ImageSearch; pages you read → Sources
-- learning → Walkthrough, Quiz, Flashcards; colours → Swatches; a countdown → Timer; 3D → Scene
-Questions: only when you stop and wait. When the user asks to pick, or your next step needs their choice, give controls, not questions in prose: for one either/or, Buttons with no action (the label is the answer); otherwise every question in one Form of labeled inputs (Choice, Radio, Checklist, Select, Slider, Toggle). Picks go into the user's message as "label: answer" lines: no submit label, no Send() text for an answer, no "anything else?" field. A Plan or Decision is already the question. If next steps are questions the user may ask, end with FollowUps.
-Wrap each block in one Card. Examples:
+Your reply is read in BB, not a terminal. To show interactive UI, call \`render_ui(spec)\` — it validates syntax, files, images and inputs in one step and returns a \`::ui{id="..."}\` line. Paste that exact line on its own line in your final reply (never retype the spec). If \`render_ui\` reports an error, fix the spec and call \`render_ui\` again before replying.
+Use UI wherever part of a reply is better seen or used than read: numbers, comparisons, flows, code, tool output, dates, places, steps, practice, choices — instead of markdown tables, numbered steps, pasted code/output, or ASCII diagrams. Write the answer, why, and next steps in prose without recapping the card.
+Skip UI only when the whole reply is a few sentences with nothing to see (a definition, yes/no, short status, passing tests, or user asked for brevity). In doubt, render UI.
+Only your final reply may include UI; keep progress notes, thinking, files, commits and tool input plain text.
+Pick the fitting component (call \`ui_examples(["Name"])\` if unsure of a signature):
+- series → Chart; shares → SegmentedBar; level vs limit → Gauge or Progress; key numbers → Metric; daily activity → CalendarHeatmap; sizes → Treemap
+- calculation / what-if → Slider or Stepper with live result; items with amounts → EditableTable
+- options vs criteria → Decision; work to approve → Plan; multi-attribute items → Table; products/places/people → Entity in Grid
+- flow / architecture → Diagram (with node details); steps → Walkthrough or Steps; dated events → Timeline; schedule → Calendar; phases → Roadmap
+- code → Snippet(path, from, to); changes → Changes or Diff; file tree → Tree; JSON → Json; fields → KeyValue; tool output → see code work
+- places / route → Map; image → Image, Hotspots, Compare; web photo → ImageSearch; links → Sources
+- learning → Walkthrough, Quiz, Flashcards; colours → Swatches; countdown → Timer; 3D → Scene
+Questions (only when stopping to wait): for an either/or, use Buttons with no action; for rich or visual choices, use OptionCards; otherwise put every question in one Form of labeled inputs (Choice, Radio, Checklist, Select, Slider, Toggle, DateInput, Rating, ListEditor). Picks go into the user's message as "label: answer" lines — no submit label or Send() text. Plan and Decision are already questions. Prefer specialized components (Decision, Status, Roadmap, Board, Estimate, OptionCards, SegmentedBar, Gauge, Sparkline) over a plain Table or Radio when they fit. End with FollowUps for suggested next prompts.
+Wrap each spec in one Card. Example specs for \`render_ui(spec)\`:
 \`\`\`ui
 $seats = 10
 $plan = "Pro"
@@ -153,8 +151,7 @@ Card("Before I plan the export", [Form([
 \`\`\`ui
 Card("Caching", [Button("Use in memory"), Button("Use Redis")])
 \`\`\`
-${MAP_EXAMPLE}
-Before you send: each table, series, flow, code excerpt, set of dates or places, and choice in the reply is a block; the prose gives the answer and the why.`;
+${MAP_EXAMPLE}`;
 
 /** While the webLookups setting is off, the Map example gives way to this line. */
 export const WEB_LOOKUPS_OFF =

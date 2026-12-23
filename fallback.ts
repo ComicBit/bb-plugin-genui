@@ -103,19 +103,39 @@ async function uiMarkdown(spec: string, load: Loader, find: ImageFinder | undefi
   return rootsMarkdown(roots, find, project);
 }
 
-/** The reply with every ```ui and ```app block replaced by readable markdown. */
-export async function renderReplyMarkdown(text: string, load: Loader, find?: ImageFinder, project?: ProjectReader): Promise<string> {
+/** Resolves a stored `::ui{id="…"}` directive for markdown rendering. */
+export type UiResolver = (id: string) => Promise<{ readonly source: string; readonly language: "ui" | "app" } | null>;
+
+const UI_DIRECTIVE = /^ {0,3}::ui\{id="([a-z0-9]{10})"\}\s*$/;
+
+/** The reply with every ```ui, ```app block and ::ui{id="…"} directive replaced by readable markdown. */
+export async function renderReplyMarkdown(
+  text: string,
+  load: Loader,
+  find?: ImageFinder,
+  project?: ProjectReader,
+  resolveUi?: UiResolver,
+): Promise<string> {
   const lines = text.split("\n");
   const fences = findFences(lines).filter((fence) => fence.language === "ui" || fence.language === "app");
-  if (fences.length === 0) return text;
+  const hasDirective = resolveUi !== undefined && lines.some((line) => UI_DIRECTIVE.test(line));
+  if (fences.length === 0 && !hasDirective) return text;
+  const expandLine = async (line: string): Promise<string> => {
+    if (resolveUi === undefined) return line;
+    const match = UI_DIRECTIVE.exec(line);
+    if (match === null) return line;
+    const stored = await resolveUi(match[1]!);
+    if (stored === null) return line;
+    return stored.language === "app" ? appPointer(stored.source) : await uiMarkdown(stored.source, load, find, project);
+  };
   const output: string[] = [];
   let next = 0;
   for (const fence of fences) {
-    output.push(...lines.slice(next, fence.open));
+    for (const line of lines.slice(next, fence.open)) output.push(await expandLine(line));
     output.push(fence.language === "app" ? appPointer(fence.body) : await uiMarkdown(fence.body, load, find, project));
     next = fence.close + 1;
   }
-  output.push(...lines.slice(next));
+  for (const line of lines.slice(next)) output.push(await expandLine(line));
   return output.join("\n");
 }
 
@@ -173,15 +193,15 @@ async function gpuProblems(roots: readonly UiNode[], load: Loader): Promise<stri
   return [...problems];
 }
 
-/** Uses the renderer's image loader so preflight observes the same roots, types and byte limit. */
+/** Uses the renderer's image loaders so preflight observes the same roots, types, byte limit and remote URL reachability. */
 async function imageProblems(
   roots: readonly UiNode[],
   read: ((src: string) => Promise<{ readonly ok: true } | { readonly ok: false; readonly error: string }>) | undefined,
 ): Promise<string[]> {
   if (read === undefined) return [];
-  const paths = new Set<string>();
+  const sources = new Set<string>();
   const add = (value: Value | undefined) => {
-    if (typeof value === "string" && value.trim() !== "" && !/^https:\/\//i.test(value.trim())) paths.add(value.trim());
+    if (typeof value === "string" && value.trim() !== "") sources.add(value.trim());
   };
   const visit = (value: Value | readonly UiNode[]) => {
     if (Array.isArray(value)) {
@@ -199,13 +219,28 @@ async function imageProblems(
           }
         }
       }
+      if (node.type === "OptionCards") {
+        const options = node.props.options;
+        if (Array.isArray(options)) {
+          for (const option of options) {
+            if (typeof option === "object" && option !== null && !Array.isArray(option)) add(option.image);
+          }
+        }
+      }
       for (const prop of Object.values(node.props)) visit(prop);
     }
   };
   visit(roots);
-  return (await Promise.all([...paths].map(async (src) => {
+  return (await Promise.all([...sources].map(async (src) => {
+    if (/^http:\/\//i.test(src)) {
+      return [`${src}: only https:// image URLs are supported.`];
+    }
     const result = await read(src);
-    return result.ok ? [] : [`${src}: ${result.error}. Copy the image into this thread's workspace, $BB_THREAD_STORAGE or /tmp and use that path.`];
+    if (result.ok) return [];
+    const hint = /^https:\/\//i.test(src)
+      ? "Fix the URL, remove the broken image, or use ImageSearch(...)."
+      : "Copy the image into this thread's workspace, $BB_THREAD_STORAGE or /tmp and use that path.";
+    return [`${src}: ${result.error}. ${hint}`];
   }))).flat();
 }
 

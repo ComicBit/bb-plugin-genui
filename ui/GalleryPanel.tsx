@@ -14,6 +14,7 @@ import type { GalleryExample } from "./FrameFooter";
 import { GalleryHeader, groupAnchor, type GallerySelection } from "./GalleryHeader";
 import { componentsIn, GALLERY_GROUPS } from "./gallery-search";
 import { LiveUi, RenderFailure, type AnswerTarget } from "./LiveUi";
+import { UsagePanel } from "./UsagePanel";
 import { useAssetLoader, useAudioLoader, useImageLoader, useLoadedData, useTextLoader } from "./useLoadedData";
 import { useMotionScope } from "./components/motion";
 
@@ -71,13 +72,15 @@ export function GalleryPanel({ subPath }: { subPath: string }) {
   const examples = useMemo(() => examplesByComponent(names), [names]);
   const exampleCount = [...examples.values()].reduce((total, files) => total + files.length, 0);
 
-  // `/gallery/<Component>` shows that component; `/gallery/<file>` one example.
+  // `/gallery/usage` shows usage stats; `/gallery/<Component>` shows that component; `/gallery/<file>` one example.
   const selected = subPath === "" ? null : decodeURIComponent(subPath);
-  const selectedComponent = selected !== null && isComponent(selected) ? selected : null;
-  const selectedFile = selected !== null && selectedComponent === null ? names.find((name) => base(name) === selected) : undefined;
+  const isUsage = selected === "usage";
+  const selectedComponent = selected !== null && !isUsage && isComponent(selected) ? selected : null;
+  const selectedFile = selected !== null && !isUsage && selectedComponent === null ? names.find((name) => base(name) === selected) : undefined;
   const fileComponent = selectedFile === undefined ? null : componentOf(selectedFile);
-  const selection: GallerySelection =
-    selectedComponent !== null
+  const selection: GallerySelection = isUsage
+    ? { kind: "usage" }
+    : selectedComponent !== null
       ? { kind: "component", name: selectedComponent }
       : selectedFile !== undefined && fileComponent !== null
         ? { kind: "example", name: fileComponent, variant: base(selectedFile).slice(fileComponent.length + 1) || "default" }
@@ -91,7 +94,8 @@ export function GalleryPanel({ subPath }: { subPath: string }) {
   };
 
   let body: ReactNode;
-  if (listing.status === "loading") body = <Notice>Loading examples…</Notice>;
+  if (isUsage) body = <UsagePanel onOpenComponent={(name) => go(name)} />;
+  else if (listing.status === "loading") body = <Notice>Loading examples…</Notice>;
   else if (listing.status === "failed") body = <Notice>Couldn&apos;t list the examples: {listing.message}</Notice>;
   else if (selectedFile !== undefined) body = <Example key={`${selectedFile}:${generation}`} file={selectedFile} root={scroller} open={null} eager />;
   else if (selectedComponent !== null)

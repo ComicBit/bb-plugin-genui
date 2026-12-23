@@ -194,6 +194,23 @@ interface Refs {
   readonly states: Ref[];
 }
 
+function implicitStateValue(holds: StateKind | undefined, spec: ComponentSpec, slots: readonly (Expr | undefined)[], pos: Pos): Expr {
+  if (holds === "list") return { type: "list", items: [], pos };
+  if (holds === "boolean") return { type: "literal", value: false, pos };
+  if (holds === "number") {
+    const minIndex = spec.params.findIndex((param) => param.name === "min");
+    const minSlot = minIndex >= 0 ? slots[minIndex] : undefined;
+    if (minSlot?.type === "literal" && typeof minSlot.value === "number") {
+      return { type: "literal", value: minSlot.value, pos };
+    }
+    if (minSlot?.type === "unary" && minSlot.op === "-" && minSlot.operand.type === "literal" && typeof minSlot.operand.value === "number") {
+      return { type: "literal", value: -minSlot.operand.value, pos };
+    }
+    return { type: "literal", value: 0, pos };
+  }
+  return { type: "literal", value: "", pos };
+}
+
 /** Checks parsed statements against the catalog; reports into `diagnostics`. */
 export function validate(statements: readonly Statement[], diagnostics: DiagnosticList): Program {
   return new Validator(diagnostics).run(statements);
@@ -229,6 +246,10 @@ class Validator {
         this.named.set(statement.name, statement);
       }
     }
+
+    const explicitStates = new Set(this.states.keys());
+    for (const decl of this.named.values()) this.collectImplicitStates(decl.value, explicitStates, stateDecls);
+    for (const root of roots) this.collectImplicitStates(root, explicitStates, stateDecls);
 
     const used = new Set<string>();
     const namedRefs = new Map<string, Refs>();
@@ -282,6 +303,88 @@ class Validator {
       if (!used.has(name)) this.diagnostics.report(decl.pos, `\`${name}\` is never used`, "warning");
     }
     return { states: stateDecls, named: this.named, roots };
+  }
+
+  /**
+   * Auto-declares `$state` bindings used directly in input components when no
+   * explicit `$name = ...` exists (and no close typo of an explicit state
+   * exists). Keeps specs like `Radio($authMode, ...)` working instead of
+   * failing the entire card on an omitted default.
+   */
+  private collectImplicitStates(expr: Expr, explicitStates: ReadonlySet<string>, stateDecls: Decl[]): void {
+    switch (expr.type) {
+      case "literal":
+      case "state":
+      case "ident":
+        return;
+      case "template":
+        for (const part of expr.parts) this.collectImplicitStates(part, explicitStates, stateDecls);
+        return;
+      case "list":
+        for (const item of expr.items) this.collectImplicitStates(item, explicitStates, stateDecls);
+        return;
+      case "object":
+        for (const entry of expr.entries) this.collectImplicitStates(entry.value, explicitStates, stateDecls);
+        return;
+      case "unary":
+        this.collectImplicitStates(expr.operand, explicitStates, stateDecls);
+        return;
+      case "binary":
+        this.collectImplicitStates(expr.left, explicitStates, stateDecls);
+        this.collectImplicitStates(expr.right, explicitStates, stateDecls);
+        return;
+      case "conditional":
+        this.collectImplicitStates(expr.test, explicitStates, stateDecls);
+        this.collectImplicitStates(expr.then, explicitStates, stateDecls);
+        this.collectImplicitStates(expr.else, explicitStates, stateDecls);
+        return;
+      case "member":
+        this.collectImplicitStates(expr.object, explicitStates, stateDecls);
+        return;
+      case "index":
+        this.collectImplicitStates(expr.object, explicitStates, stateDecls);
+        this.collectImplicitStates(expr.index, explicitStates, stateDecls);
+        return;
+      case "arrow":
+        this.collectImplicitStates(expr.body, explicitStates, stateDecls);
+        return;
+      case "method":
+        this.collectImplicitStates(expr.object, explicitStates, stateDecls);
+        for (const arg of expr.args) this.collectImplicitStates(arg, explicitStates, stateDecls);
+        for (const arg of expr.named) this.collectImplicitStates(arg.value, explicitStates, stateDecls);
+        return;
+      case "call": {
+        const spec = COMPONENT_SPECS.get(expr.name);
+        if (spec !== undefined) {
+          const slots: (Expr | undefined)[] = spec.params.map((_, index) => expr.args[index]);
+          for (const arg of expr.named) {
+            const index = spec.params.findIndex((param) => param.name === arg.name);
+            if (index >= 0 && slots[index] === undefined) slots[index] = arg.value;
+          }
+          spec.params.forEach((param, index) => {
+            const slot = slots[index];
+            if (param.kind !== "binding" || slot?.type !== "state") return;
+            const name = slot.name;
+            if (
+              this.states.has(name) ||
+              this.named.has(name) ||
+              Object.hasOwn(CONSTANTS, name) ||
+              (FORBIDDEN_PROPERTIES as readonly string[]).includes(name) ||
+              didYouMean(name, explicitStates) !== ""
+            ) {
+              return;
+            }
+            const value = implicitStateValue(param.holds, spec, slots, slot.pos);
+            const decl: Decl = { name, value, pos: slot.pos };
+            this.states.set(name, { index: stateDecls.length, decl });
+            stateDecls.push(decl);
+          });
+        }
+        for (const arg of expr.args) this.collectImplicitStates(arg, explicitStates, stateDecls);
+        for (const arg of expr.named) this.collectImplicitStates(arg.value, explicitStates, stateDecls);
+        return;
+      }
+    }
   }
 
   private refs(expr: Expr): Refs {

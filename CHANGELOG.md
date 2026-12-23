@@ -4,6 +4,19 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [0.4.0] - 2026-12-23
+
+### Added
+- **Single-shot `render_ui` tool:** Validates and publishes inline UI specs and sandboxed HTML apps in one step so broken cards and dead images never reach chat. Checks compile errors, `Load`/`Snippet` files, local and remote `https://` images, GPU/shader checks, and interactive state probes; returns exact diagnostics in-turn on failure, or a `::ui{id="…"}` directive on success so agents never retype specs. Existing ```` ```ui ```` and ```` ```app ```` code fences remain fully supported and render through the same `<Fence>` component.
+- **Component usage analytics (`Gen-UI Gallery → Usage` & `bb genui stats`):** Scans all active and archived BB threads with the real AST parser (incrementally cached in `data.db` by thread `updated_at`) to rank every catalog component by calls, blocks, threads, and share, plus UI/app/directive/broken block totals. Includes a clickable Top 10 bar chart, All/Used/Unused and group filters, and a manual rescan control in the Gallery.
+- **`bb genui ask --reasoning <level>`:** Lets prompt experiments target a specific model reasoning effort directly from the CLI.
+
+### Changed
+- **Forgiving input-state defaults:** Undeclared `$state` variables bound directly to input components (e.g., `Radio($authMode, ...)`, `Checklist($items, ...)`, `Slider($n, 5, 50)`) now auto-initialize to sensible defaults (`""`, `false`, `[]`, or `min`/`0`) instead of failing compilation, while preserving typo diagnostics when a similar state is already declared and erroring on undeclared reads.
+- **Remote `https://` and `OptionCards` image preflight:** `render_ui` and `check_ui` now verify remote `https://` image URLs via the plugin's SSRF-safe proxy and SQLite cache (without base64 overhead in preflight), reject plain `http://` image URLs, and inspect `OptionCards` option images alongside `Image`, `Gallery`, `Compare`, `Hotspots`, and `Entity`.
+- **Unified `::ui` directive renderer & markdown fallback:** `UiDirective` now delegates to `<Fence>` so `::ui{id="…"}` supports both `"ui"` specs and `"app"` HTML pages with full answer-sheet, file-open, and supersession support, and `renderReplyMarkdown` / `bb genui render` expands `::ui{id="…"}` directives into plain markdown.
+- **Tighter agent instructions:** Trimmed redundant prose while centering on the single-shot `render_ui` flow and nudging specialized components (`Decision`, `Status`, `Roadmap`, `Board`, `Estimate`, `OptionCards`, `SegmentedBar`, `Gauge`, `Sparkline`) over plain `Table` or `Radio` when they fit.
+
 ## [0.3.3] - 2026-12-22
 
 ### Changed
@@ -132,6 +145,8 @@ Not released separately on GitHub; included in 0.2.2.
 
 First release: agents answer with ```ui blocks (86 components in 10 groups, from cards, tables and charts to maps, boards, roadmaps and quizzes), interactive without extra model calls, reading files instead of retyped numbers, and sandboxed ```app blocks for anything else.
 
+[0.4.0]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.3...v0.4.0
+[0.3.3]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.2.6...v0.3.0

@@ -20,6 +20,7 @@ import { reducedMotion } from "./components/motion";
 /** What the page shows, as the header names it. */
 export type GallerySelection =
   | { readonly kind: "index" }
+  | { readonly kind: "usage" }
   | { readonly kind: "component"; readonly name: ComponentName }
   /** `variant` is "funnel" for Chart-funnel.ui. */
   | { readonly kind: "example"; readonly name: ComponentName; readonly variant: string }
@@ -199,15 +200,17 @@ export function GalleryHeader({
   };
 
   const chips =
-    current === null
-      ? GALLERY_GROUPS.map((group) => ({ key: group, label: group, active: group === readingGroup, muted: false, onClick: () => jump(group) }))
-      : componentsIn(COMPONENTS[current].group).map((name) => ({
-          key: name,
-          label: name,
-          active: name === current,
-          muted: examples.size > 0 && !examples.has(name),
-          onClick: () => go(name),
-        }));
+    selection.kind === "usage"
+      ? []
+      : current === null
+        ? GALLERY_GROUPS.map((group) => ({ key: group, label: group, active: group === readingGroup, muted: false, onClick: () => jump(group) }))
+        : componentsIn(COMPONENTS[current].group).map((name) => ({
+            key: name,
+            label: name,
+            active: name === current,
+            muted: examples.size > 0 && !examples.has(name),
+            onClick: () => go(name),
+          }));
 
   return (
     <>
@@ -260,6 +263,36 @@ export function GalleryHeader({
                 Cancel
               </button>
             </>
+          ) : selection.kind === "usage" ? (
+            <>
+              <button
+                type="button"
+                onClick={() => go("")}
+                aria-label="Back to all components"
+                title="All components"
+                className={cn(ICON_BUTTON, "-ml-2")}
+              >
+                <Icon name="ArrowLeft" aria-hidden className="size-4" />
+              </button>
+              <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">Usage</span>
+              <button
+                ref={trigger}
+                type="button"
+                onClick={openSearch}
+                aria-haspopup="listbox"
+                aria-label="Search components"
+                className={cn(
+                  ICON_BUTTON,
+                  "@xl:h-8 @xl:w-48 @xl:justify-start @xl:gap-2 @xl:border @xl:border-border @xl:px-2.5 @xl:rounded-lg",
+                )}
+              >
+                <Icon name="Search" aria-hidden className="size-4 shrink-0" />
+                <span className="hidden text-sm @xl:inline">Search</span>
+                <kbd aria-hidden className={cn(KBD, "ml-auto hidden @xl:inline")}>
+                  /
+                </kbd>
+              </button>
+            </>
           ) : current === null ? (
             <>
               <h1 className="sr-only">Gen-UI Gallery</h1>
@@ -279,6 +312,17 @@ export function GalleryHeader({
                 <kbd aria-hidden className={KBD}>
                   /
                 </kbd>
+              </button>
+              <button
+                type="button"
+                onClick={() => go("usage")}
+                className={cn(
+                  "inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-border px-2.5 text-xs font-medium text-muted-foreground transition-colors duration-150 hover:bg-state-hover hover:text-foreground [@media(pointer:coarse)]:h-11",
+                  FOCUS,
+                )}
+              >
+                <Icon name="BarChart3" aria-hidden className="size-3.5" />
+                <span>Usage</span>
               </button>
               <ReloadButton onReload={onReload} />
             </>

@@ -84,6 +84,8 @@ function normalize(text: string): string {
 export interface WebLookups {
   /** An https image as a data URL, through the address-checked proxy. */
   image(url: string): Promise<WebImage>;
+  /** Validates an https image through the same proxy and cache, without base64-encoding the body. */
+  checkImage(url: string): Promise<{ readonly ok: true } | WebFailure>;
   /** The best freely licensed photo for a description. */
   search(query: string): Promise<WebSearch>;
   /** The credited lead photo of an English Wikipedia article, when it has one we can credit. */
@@ -174,7 +176,7 @@ export function createWebLookups(bb: BbPluginApi, openDb: () => Database.Databas
   };
   const jsonRequest: GetOptions = { accept: "application/json", maxBytes: 2 * 1024 * 1024, timeoutMs: 8_000, compress: true };
 
-  async function image(input: string): Promise<WebImage> {
+  async function fetchImageEntry(input: string): Promise<{ readonly ok: true; readonly mime: string; readonly body: Buffer } | WebFailure> {
     if (!(await enabled())) return OFF;
     let url: string;
     try {
@@ -183,22 +185,32 @@ export function createWebLookups(bb: BbPluginApi, openDb: () => Database.Databas
       return { ok: false, error: "not a valid URL" };
     }
     const key = `img:${url}`;
-    return once(key, async (): Promise<WebImage> => {
+    return once(key, async (): Promise<{ readonly ok: true; readonly mime: string; readonly body: Buffer } | WebFailure> => {
       const hit = cached(key);
       const hitMime = hit === null ? null : metaOf(hit).mime;
-      if (hit !== null && !hit.expired && typeof hitMime === "string") return { ok: true, dataUrl: dataUrl(hitMime, hit.body) };
+      if (hit !== null && !hit.expired && typeof hitMime === "string") return { ok: true, mime: hitMime, body: hit.body };
       const fetched = await images(() => safeGet(url, imageRequest));
       if (!fetched.ok) {
         // A stale copy beats an error when the origin is down.
-        return hit !== null && typeof hitMime === "string" ? { ok: true, dataUrl: dataUrl(hitMime, hit.body) } : fetched;
+        return hit !== null && typeof hitMime === "string" ? { ok: true, mime: hitMime, body: hit.body } : fetched;
       }
       const mime = sniffImage(fetched.body);
       if (mime === null || !declaresImage(fetched.headers["content-type"])) {
         return { ok: false, error: "the link is not a png, jpeg, gif, webp, avif or svg image" };
       }
       store(() => cache.put(key, fetched.body, JSON.stringify({ mime }), IMAGE_TTL_MS));
-      return { ok: true, dataUrl: dataUrl(mime, fetched.body) };
+      return { ok: true, mime, body: fetched.body };
     });
+  }
+
+  async function image(input: string): Promise<WebImage> {
+    const entry = await fetchImageEntry(input);
+    return entry.ok ? { ok: true, dataUrl: dataUrl(entry.mime, entry.body) } : entry;
+  }
+
+  async function checkImage(input: string): Promise<{ readonly ok: true } | WebFailure> {
+    const entry = await fetchImageEntry(input);
+    return entry.ok ? { ok: true } : entry;
   }
 
   async function search(query: string): Promise<WebSearch> {
@@ -324,5 +336,5 @@ export function createWebLookups(bb: BbPluginApi, openDb: () => Database.Databas
     });
   }
 
-  return { image, search, photo, geocode, tile, isOn: () => on };
+  return { image, checkImage, search, photo, geocode, tile, isOn: () => on };
 }

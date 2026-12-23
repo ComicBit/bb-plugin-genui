@@ -1,19 +1,16 @@
-// The `::ui{id="…"}` message directive renders UIs stored by the retired
-// show_ui tool, so replies written during the pilot keep rendering. New
-// replies write ```ui blocks instead (FenceOverlay).
-import { useEffect, useMemo, useState, type ReactNode } from "react";
-import { useComposer, useRpc, useSdk, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
-import { compile } from "../core";
+// The `::ui{id="…"}` message directive renders UIs and sandboxed HTML apps
+// published by the `render_ui` tool (and legacy UIs stored by the earlier
+// show_ui pilot). Delegates to Fence so directives and ```ui/```app fences
+// share the exact same answer sheet, file opening, motion and supersession.
+import { useEffect, useState, type ReactNode } from "react";
+import { useRpc, type PluginMessageDirectiveProps } from "@get-bb/plugin-sdk/app";
 import type { rpcContract } from "../server";
-import { useAnswerComposers } from "./answerSheet";
-import { LiveUi, RenderFailure, type AnswerTarget } from "./LiveUi";
-import { useAssetLoader, useAudioLoader, useImageLoader, useLoadedData, useTextLoader } from "./useLoadedData";
-import { useReplyIndex, useSuperseded } from "./useSuperseded";
+import { Fence, useThreadActions, type FenceLanguage } from "./Fence";
 import { useMotionScope } from "./components/motion";
 
 const UI_ID = /^[a-z0-9]{10}$/;
 
-export function UiDirective({ attributes, source, message, openWorkspaceFile }: PluginMessageDirectiveProps) {
+export function UiDirective({ attributes, source, message }: PluginMessageDirectiveProps) {
   const id = attributes.id;
   if (id === undefined || !UI_ID.test(id)) {
     return (
@@ -29,7 +26,6 @@ export function UiDirective({ attributes, source, message, openWorkspaceFile }: 
       threadId={message.threadId}
       messageId={message.id}
       directive={source}
-      openWorkspaceFile={openWorkspaceFile}
     />
   );
 }
@@ -37,32 +33,28 @@ export function UiDirective({ attributes, source, message, openWorkspaceFile }: 
 type Load =
   | { status: "loading" }
   | { status: "failed"; message: string }
-  | { status: "ready"; source: string };
+  | { status: "ready"; source: string; language: FenceLanguage };
 
 function StoredUi({
   id,
   threadId,
   messageId,
   directive,
-  openWorkspaceFile,
 }: {
   id: string;
   threadId: string;
   /** The assistant message holding the directive. */
   messageId: string;
   directive: string;
-  openWorkspaceFile: PluginMessageDirectiveProps["openWorkspaceFile"];
 }) {
   const rpc = useRpc<typeof rpcContract>();
-  const sdk = useSdk();
-  const composer = useComposer();
-  useAnswerComposers(useMemo(() => [composer], [composer]));
+  const actions = useThreadActions();
   const [load, setLoad] = useState<Load>({ status: "loading" });
   useEffect(() => {
     let live = true;
     rpc.call("get_ui", { id }).then(
-      ({ source }) => {
-        if (live) setLoad({ status: "ready", source });
+      ({ source, language }) => {
+        if (live) setLoad({ status: "ready", source, language: language ?? "ui" });
       },
       (cause: unknown) => {
         if (live) setLoad({ status: "failed", message: cause instanceof Error ? cause.message : String(cause) });
@@ -72,28 +64,6 @@ function StoredUi({
       live = false;
     };
   }, [rpc, id]);
-  const source = load.status === "ready" ? load.source : "";
-  const compiled = useMemo(() => compile(source), [source]);
-  const reply = useReplyIndex(threadId, messageId);
-  const answers = useMemo<AnswerTarget>(
-    () => ({
-      kind: "thread",
-      threadId,
-      messageId,
-      fence: 0,
-      reply,
-      send: async (text) => {
-        await sdk.threads.send({ threadId, mode: "queue-if-active", input: [{ type: "text", text, mentions: [] }] });
-      },
-    }),
-    [sdk, threadId, messageId, reply],
-  );
-  const data = useLoadedData({ threadId }, compiled.program);
-  const loadImage = useImageLoader({ threadId }, `bb.genui.state:${id}`);
-  const readText = useTextLoader({ threadId });
-  const loadAudio = useAudioLoader({ threadId });
-  const loadAsset = useAssetLoader({ threadId });
-  const superseded = useSuperseded(threadId, messageId);
   const motion = useMotionScope();
 
   switch (load.status) {
@@ -113,25 +83,19 @@ function StoredUi({
         </Notice>
       );
     case "ready":
-      return compiled.program === null ? (
-        <RenderFailure source={source} diagnostics={compiled.diagnostics} />
-      ) : (
-        <LiveUi
-          program={compiled.program}
-          compileDiagnostics={compiled.diagnostics}
-          source={source}
-          stateKey={`bb.genui.state:${id}`}
-          data={data}
-          answers={answers}
-          openFile={openWorkspaceFile}
-          loadImage={loadImage}
-          readText={readText}
-          loadAudio={loadAudio}
-          loadAsset={loadAsset}
-          superseded={superseded}
-          threadId={threadId}
-          blockKey={`bb.genui.state:${id}`}
-        />
+      return (
+        <div data-genui-fence="" data-genui-renderer="directive">
+          <Fence
+            language={load.language}
+            code={load.source}
+            complete={true}
+            stateKey={`bb.genui.state:${id}`}
+            threadId={threadId}
+            messageId={messageId}
+            fence={0}
+            actions={actions}
+          />
+        </div>
       );
   }
 }

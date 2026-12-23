@@ -33,7 +33,7 @@ Make it work for the reader:
 - Motion: one requestAnimationFrame loop, never a second, and a Pause. When genui.reducedMotion is true nothing starts moving by itself and decoration (flashes, easing, parallax) is off: show the end state, or let the reader step or press Play.
 - Canvas: size it to its container (ResizeObserver) times devicePixelRatio, read colours with getComputedStyle(document.documentElement).getPropertyValue("--foreground"), and say in text what it shows.
 - SVG: a viewBox with width="100%", sentence-case labels, two or three tones that mean something, a <title>.
-- Classic scripts have no top-level await or import. check_ui(spec, language: "app") checks the page before you reply.`;
+- Classic scripts have no top-level await or import. render_ui(spec, language: "app") checks and publishes the page in one step.`;
 
 /** The example pages in gallery/app/, each with what it shows. */
 const APP_EXAMPLES = [
@@ -117,7 +117,7 @@ Style: build real forms from several primitives (legs, tops, rims), not single b
 Shader(code, height? = 320, buffers?: [code, ...], inputs?: {speed: $speed}, textures?: ["rock.jpg"], blend?: light|alpha|opaque, bloom? = 0 (0–3), orbit?, spin?, camera?: {yaw, pitch, zoom}, animate? = true).
 Write each pass as on Shadertoy, in a \`...\` template: void mainImage(out vec4 fragColor, in vec2 fragCoord) (GLSL ES 3.00), with iResolution (vec3: width and height in pixels, then the pixel density), iTime, iTimeDelta, iFrame, iMouse (pixels from the bottom-left; xy where the pointer is, zw where it went down while held, negative otherwise), iCamera (vec4 yaw, pitch, zoom, 0; orbit: true lets the reader drag it), every inputs name as a float (bind them to state, so sliders and toggles drive the shader; booleans are 0/1), iNoise (a tiling 256×256 random RGBA texture), iTexture0–3 (textures, repeating, mipmapped) and iChannel0–3 with iChannelResolution[4]: buffers run first, in order, each into a float texture that every pass reads as iChannel<i> (an earlier buffer's current frame; a buffer's own previous frame), for blur, trails, accumulation and simulation. A pass may only sample the channels and textures it has.
 The shader sits on the chat, never in a box: don't paint a background, vignette or floor colour. By default (blend: "light") the output is emitted light: brightness is opacity and black is clear, right for beams, glows, sparks and light through glass. For solid shaded objects (fractals, SDF bodies) use blend: "alpha" and write alpha 0 where the ray misses. bloom 0.6–1.5 adds a soft glow around bright light.
-The width varies with the reader (a phone is about 350px wide, often narrower than the shader is tall): scale by min(iResolution.x, iResolution.y), not one axis, and keep the subject centred with room on both sides. check_ui reports GLSL errors with the pass and line. Limits: 4 buffers, 4 textures, 16 inputs, 64 KiB per pass.`,
+The width varies with the reader (a phone is about 350px wide, often narrower than the shader is tall): scale by min(iResolution.x, iResolution.y), not one axis, and keep the subject centred with room on both sides. render_ui reports GLSL errors with the pass and line. Limits: 4 buffers, 4 textures, 16 inputs, 64 KiB per pass.`,
 };
 
 export function isComponentName(name: string): name is ComponentName {

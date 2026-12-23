@@ -112,4 +112,26 @@ describe("checkSpec", () => {
     expect(report).not.toContain("big.hdr");
     expect(requested).toEqual([{ path: "chair.glb", raw: true }, { path: "big.hdr", raw: true }]);
   });
+
+  it("checks remote https images, rejects http images, and inspects OptionCards images", async () => {
+    const spec = [
+      'Card("Photos", [',
+      '  Image("https://example.com/missing.png"),',
+      '  Image("http://example.com/insecure.png"),',
+      '  OptionCards($pick, [{value: "a", title: "A", image: "missing-local.png"}])',
+      "])",
+    ].join("\n");
+    const checked: string[] = [];
+    const { ok, report } = await checkSpec(spec, noFiles, undefined, undefined, async (src) => {
+      checked.push(src);
+      return src.startsWith("https://")
+        ? { ok: false, error: "404 Not Found" }
+        : { ok: false, error: "file not found" };
+    });
+    expect(ok).toBe(false);
+    expect(checked).toEqual(["https://example.com/missing.png", "missing-local.png"]);
+    expect(report).toContain("https://example.com/missing.png: 404 Not Found. Fix the URL, remove the broken image, or use ImageSearch(...).");
+    expect(report).toContain("http://example.com/insecure.png: only https:// image URLs are supported.");
+    expect(report).toContain("missing-local.png: file not found. Copy the image into this thread's workspace, $BB_THREAD_STORAGE or /tmp and use that path.");
+  });
 });

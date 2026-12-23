@@ -208,6 +208,29 @@ describe("compile errors", () => {
 
   it("reports undeclared state", () => {
     expect(errors(`$seats = 1\nText($seat)`)[0]).toContain("unknown state `$seat`");
+    expect(errors(`Text($nope)`)[0]).toContain("unknown state `$nope`");
+  });
+
+  it("auto-initializes undeclared input bindings with sensible defaults", () => {
+    const spec = [
+      'Card("Defaults", [',
+      '  Radio($authMode, [{value: "Silent"}, {value: "Error"}], label: "Mode"),',
+      '  Checklist($formats, ["CSV", "JSON"], label: "Formats"),',
+      '  Toggle($notify, "Notify"),',
+      '  Slider($seats, 5, 50, label: "Seats"),',
+      '  Text($authMode)',
+      "])",
+    ].join("\n");
+    const compiled = compile(spec);
+    expect(formatDiagnostics(compiled.diagnostics)).toBe("");
+    const state = initialState(compiled.program!);
+    expect(state).toEqual({ authMode: "", formats: [], notify: false, seats: 5 });
+    const { diagnostics } = evaluate(compiled.program!, state);
+    expect(diagnostics).toEqual([]);
+  });
+
+  it("still reports typos in input bindings when a similar state is declared", () => {
+    expect(errors(`$mode = ""\nRadio($mod, ["a", "b"])`)[0]).toContain("Did you mean `$mode`?");
   });
 
   it("requires bindings written as $name", () => {
