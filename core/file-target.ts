@@ -21,6 +21,16 @@ export interface FileRoots {
 
 const TEMP_ROOTS = ["/tmp", "/private/tmp"];
 
+export function isWindowsAbsolute(path: string): boolean {
+  return /^(?:[A-Za-z]:[\\/]|\\\\)/.test(path);
+}
+
+function normalizeWindows(path: string): string | null {
+  const [drive, ...rest] = path.replace(/^\\\\/, "").split(/[\\/]/);
+  const below = normalizeAbsolute(`/${rest.join("/")}`);
+  return below === null ? null : `/${drive}${below}`;
+}
+
 /** An absolute POSIX path with `.` and `..` resolved, or null when `..` climbs above `/`. */
 function normalizeAbsolute(path: string): string | null {
   const parts: string[] = [];
@@ -30,6 +40,15 @@ function normalizeAbsolute(path: string): string | null {
     else if (parts.pop() === undefined) return null;
   }
   return `/${parts.join("/")}`;
+}
+
+function insideWindows(root: string | null, target: string): string | null {
+  const base = root === null || !isWindowsAbsolute(root) ? null : normalizeWindows(root);
+  if (base === null) return null;
+  const prefix = base.endsWith("/") ? base : `${base}/`;
+  return target.length > prefix.length && target.toLowerCase().startsWith(prefix.toLowerCase())
+    ? target.slice(prefix.length)
+    : null;
 }
 
 /** `target` relative to `root` when it lies strictly inside it, else null. */
@@ -44,6 +63,15 @@ function inside(root: string | null, target: string): string | null {
 export function fileOpenTarget(requested: string, roots: FileRoots): FileOpenTarget | null {
   if (requested.startsWith(THREAD_STORAGE_PREFIX)) {
     return { kind: "thread-storage", path: requested.slice(THREAD_STORAGE_PREFIX.length) };
+  }
+  const onWindows = [roots.storage, roots.workspace].some((root) => root !== null && isWindowsAbsolute(root));
+  if (onWindows && isWindowsAbsolute(requested)) {
+    const target = normalizeWindows(requested);
+    if (target === null) return null;
+    const inStorage = insideWindows(roots.storage, target);
+    if (inStorage !== null) return { kind: "thread-storage", path: inStorage };
+    const inWorkspace = insideWindows(roots.workspace, target);
+    return inWorkspace === null ? null : { kind: "workspace", path: inWorkspace };
   }
   if (!requested.startsWith("/")) return { kind: "workspace", path: requested };
   const target = normalizeAbsolute(requested);

@@ -15,11 +15,15 @@ interface FakeFile {
 }
 
 /** Just the SDK calls the loader makes, over an in-memory file table. */
-function fakeBb(files: Record<string, string | FakeFile>, reads: string[] = []): BbPluginApi {
+function fakeBb(
+  files: Record<string, string | FakeFile>,
+  reads: string[] = [],
+  roots: { workspace: string; storage: string } = { workspace: WORKSPACE, storage: STORAGE },
+): BbPluginApi {
   const sdk = {
     threads: {
-      get: async () => ({ id: "thr_1", environment: { id: "env_1", path: WORKSPACE, hostId: "host_1" } }),
-      storageLocation: async () => ({ storageRootPath: STORAGE, hostId: "host_1" }),
+      get: async () => ({ id: "thr_1", environment: { id: "env_1", path: roots.workspace, hostId: "host_1" } }),
+      storageLocation: async () => ({ storageRootPath: roots.storage, hostId: "host_1" }),
     },
     files: {
       read: async ({ path, rootPath }: { path: string; rootPath: string }) => {
@@ -78,6 +82,64 @@ describe("loadThreadFile", () => {
 
   it("reports a missing file as a value, not a throw", async () => {
     expect(await loadThreadFile(fakeBb({}), "thr_1", "nope.json")).toEqual({ ok: false, error: "file not found" });
+  });
+});
+
+describe("a thread on a Windows host", () => {
+  const roots = { workspace: "E:\\work\\repo", storage: "C:\\Users\\u\\.bb\\thread-storage\\thr_1" };
+  const png = { content: "AA==", encoding: "base64" } as const;
+  const shown = { ok: true, dataUrl: "data:image/png;base64,AA==" };
+
+  it("reads workspace, thread-storage and absolute paths, with either slash and in any case", async () => {
+    const reads: string[] = [];
+    const bb = fakeBb(
+      { "E:\\work\\repo\\docs\\a.json": "1", [`${roots.storage}\\yt\\b.json`]: "2", "e:\\WORK\\repo\\c.json": "3" },
+      reads,
+      roots,
+    );
+    const load = (path: string) => loadThreadFile(bb, "thr_1", path);
+    expect(await load("docs/a.json")).toEqual({ ok: true, value: 1 });
+    expect(await load("docs\\a.json")).toEqual({ ok: true, value: 1 });
+    expect(await load("E:/work/repo/docs/a.json")).toEqual({ ok: true, value: 1 });
+    expect(await load("e:\\WORK\\repo\\c.json")).toEqual({ ok: true, value: 3 });
+    expect(await load("$BB_THREAD_STORAGE/yt/b.json")).toEqual({ ok: true, value: 2 });
+    expect(await load("C:/Users/u/.bb/thread-storage/thr_1/yt/b.json")).toEqual({ ok: true, value: 2 });
+    expect(reads[0]).toBe("E:\\work\\repo|E:\\work\\repo\\docs\\a.json");
+    expect(reads.at(-1)).toBe(`${roots.storage}|${roots.storage}\\yt\\b.json`);
+  });
+
+  it("shows images from the thread storage", async () => {
+    const bb = fakeBb({ [`${roots.storage}\\shot.png`]: png }, [], roots);
+    expect(await loadThreadImage(bb, "thr_1", "$BB_THREAD_STORAGE/shot.png")).toEqual(shown);
+  });
+
+  it.each([
+    "docs\\..\\..\\secret.json",
+    "$BB_THREAD_STORAGE/..\\thr_2\\secret.json",
+    "E:\\work\\repo2\\secret.json",
+    "D:\\work\\repo\\secret.json",
+    "\\\\server\\share\\secret.json",
+    "/tmp/..\\secret.json",
+  ])("refuses %s without reading it", async (path) => {
+    const reads: string[] = [];
+    expect(await loadThreadFile(fakeBb({}, reads, roots), "thr_1", path)).toMatchObject({
+      ok: false,
+      error: expect.stringContaining("only files in this thread's workspace"),
+    });
+    expect(reads).toEqual([]);
+  });
+
+  it("reads a workspace on a share", async () => {
+    const bb = fakeBb({ "\\\\nas\\team\\repo\\a.json": "1" }, [], { ...roots, workspace: "\\\\nas\\team\\repo" });
+    expect(await loadThreadFile(bb, "thr_1", "a.json")).toEqual({ ok: true, value: 1 });
+    expect(await loadThreadFile(bb, "thr_1", "../b.json")).toMatchObject({ ok: false });
+  });
+
+  it("still reads /tmp in its POSIX form", async () => {
+    const reads: string[] = [];
+    const bb = fakeBb({ "/tmp/rs/shot.png": png }, reads, roots);
+    expect(await loadThreadImage(bb, "thr_1", "/tmp/rs/shot.png")).toEqual(shown);
+    expect(reads.at(-1)).toBe("/tmp|/tmp/rs/shot.png");
   });
 });
 

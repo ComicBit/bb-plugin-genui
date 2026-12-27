@@ -4,6 +4,11 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Files and images of a thread on a Windows machine load when the BB server runs on Linux or macOS. Paths now follow the rules of the thread's host instead of the server's; which files a spec may read stays the same.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
