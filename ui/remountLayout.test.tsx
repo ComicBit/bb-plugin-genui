@@ -152,7 +152,7 @@ describe("a block BB mounts again", () => {
     await act(async () => pictures.get("diagram.svg")?.({ ok: true, dataUrl: "data:image/svg+xml;base64,PHN2Zy8+" }));
     // What Chrome reports for an SVG with only a viewBox: not the size it is shown at.
     decode(container.querySelector("img")!, 200, 150);
-    expect(container.querySelector("img")?.className).toContain("max-h-96");
+    expect(container.querySelector("img")?.style.maxHeight).toBe("clamp(24rem, 65dvh, 48rem)");
 
     act(() => root.render(null));
     renderBlock("page", 'Image("diagram.svg")');
