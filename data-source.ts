@@ -9,7 +9,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import type { BbPluginApi } from "@get-bb/plugin-sdk";
 import { parseDataFile, type LoadedData } from "./core";
-import { THREAD_STORAGE_PREFIX } from "./core/file-target";
+import { isWindowsAbsolute, THREAD_STORAGE_PREFIX } from "./core/file-target";
 
 export const MAX_DATA_BYTES = 2 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -26,11 +26,13 @@ interface Attempt {
  * /private/tmp), so a /tmp path is read through /private/tmp first and as
  * written second (Linux, where /private/tmp doesn't exist).
  */
-function tempAttempts(target: string, hostId: string): Attempt[] {
+function tempAttempts(requested: string, hostId: string): Attempt[] {
+  if (!path.posix.isAbsolute(requested)) return [];
+  const target = path.posix.resolve(requested);
   if (contains("/private/tmp", target)) return [{ root: { path: "/private/tmp", hostId }, target }];
   if (!contains("/tmp", target)) return [];
   return [
-    { root: { path: "/private/tmp", hostId }, target: path.join("/private", target) },
+    { root: { path: "/private/tmp", hostId }, target: path.posix.join("/private", target) },
     { root: { path: "/tmp", hostId }, target },
   ];
 }
@@ -89,9 +91,14 @@ type FileContent = { ok: true; content: string; encoding: "utf8" | "base64" } | 
 /** Reads one requested path within its allowed roots; failures are values, never throws. */
 type FileReader = (requested: string, maxBytes: number) => Promise<FileContent>;
 
+function rulesOf(root: string): path.PlatformPath {
+  return isWindowsAbsolute(root) ? path.win32 : path.posix;
+}
+
 function contains(root: string, target: string): boolean {
-  const relative = path.relative(path.resolve(root), target);
-  return relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative);
+  const rules = rulesOf(root);
+  const relative = rules.relative(rules.resolve(root), target);
+  return relative !== ".." && !relative.startsWith(`..${rules.sep}`) && !rules.isAbsolute(relative);
 }
 
 const THREAD_ROOTS_TTL_MS = 30_000;
@@ -143,20 +150,23 @@ async function readThreadFile(bb: BbPluginApi, threadId: string, requested: stri
   // "$BB_THREAD_STORAGE/…" is the thread storage the agent writes artifacts
   // to; other relative paths are workspace paths; absolute paths must sit
   // inside one of the two or in /tmp on the environment's host.
-  const inside = (root: Root | null, target: string): Attempt[] =>
-    root !== null && contains(root.path, target) ? [{ root, target }] : [];
+  const inside = (root: Root | null, relative: string): Attempt[] => {
+    if (root === null) return [];
+    const target = rulesOf(root.path).resolve(root.path, relative);
+    return contains(root.path, target) ? [{ root, target }] : [];
+  };
+  const onWindows = [roots.workspace, roots.storage].some((root) => root !== null && isWindowsAbsolute(root.path));
   let attempts: Attempt[];
   if (requested.startsWith(THREAD_STORAGE_PREFIX)) {
-    const root = roots.storage;
-    attempts = root === null ? [] : inside(root, path.resolve(root.path, requested.slice(THREAD_STORAGE_PREFIX.length)));
-  } else if (path.isAbsolute(requested)) {
-    const target = path.resolve(requested);
+    attempts = inside(roots.storage, requested.slice(THREAD_STORAGE_PREFIX.length));
+  } else if (path.posix.isAbsolute(requested) || (onWindows && path.win32.isAbsolute(requested))) {
     const hostId = roots.workspace?.hostId ?? roots.storage?.hostId;
-    attempts = [...inside(roots.storage, target), ...inside(roots.workspace, target)].slice(0, 1);
-    if (attempts.length === 0 && hostId !== undefined) attempts = tempAttempts(target, hostId);
+    attempts = [...inside(roots.storage, requested), ...inside(roots.workspace, requested)].slice(0, 1);
+    if (attempts.length === 0 && hostId !== undefined) {
+      attempts = tempAttempts(onWindows ? requested.replaceAll("\\", "/") : requested, hostId);
+    }
   } else {
-    const root = roots.workspace;
-    attempts = root === null ? [] : inside(root, path.resolve(root.path, requested));
+    attempts = inside(roots.workspace, requested);
   }
   if (attempts.length === 0) {
     return { ok: false, error: "only files in this thread's workspace, its thread storage or /tmp can be loaded" };
