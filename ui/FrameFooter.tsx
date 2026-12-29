@@ -7,6 +7,7 @@
 // the values the user moved, built only when clicked.
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { copyText } from "./clipboard";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import type { Diagnostic } from "../core/types";
@@ -61,7 +62,7 @@ function useCopy(text: () => string, what: { done: string; failed: string }): { 
       // Written while the click is still running: Safari refuses clipboard writes after it.
       let written: Promise<void>;
       try {
-        written = navigator.clipboard.writeText(text());
+        written = copyText(text());
       } catch (cause) {
         failed(cause);
         return;

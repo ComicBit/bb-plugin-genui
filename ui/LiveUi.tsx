@@ -3,6 +3,7 @@
 // each caller supplies where answers go and how file links reach its thread.
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { copyText } from "./clipboard";
 import { useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { collectLoads, dataKey, evaluate, imageSearches, initialState, toMarkdownWithImages, wikiPhotos, type LoadedData, type Program } from "../core";
 import { answersText } from "../core/answers";
@@ -156,7 +157,7 @@ export function LiveUi({
           return;
         }
         case "copy":
-          await navigator.clipboard.writeText(action.text);
+          await copyText(action.text);
           toast.success("Copied");
           return;
       }
