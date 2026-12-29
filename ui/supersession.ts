@@ -5,6 +5,18 @@
 export interface OutlineItem {
   readonly id: string;
   readonly role: "assistant" | "user";
+  readonly preview?: string;
+}
+
+const AUTOMATED_TURN_PREVIEW =
+  /^\[(?:bb (?:message from thread:|automation\b)|orchestrator:|Perspectives panel\b|Notice\]|(?:quota-rotation|account-switch)-handoff\])/i;
+
+/**
+ * Whether a user outline row's preview belongs to an automated or system turn
+ * rather than a human reply.
+ */
+export function isAutomatedTurnPreview(preview: string | undefined): boolean {
+  return preview !== undefined && AUTOMATED_TURN_PREVIEW.test(preview.trimStart());
 }
 
 /** A user row's event sequence, from its `<thread>:user-seed:<seq>` id; null for any other id. */
@@ -14,13 +26,15 @@ function userSeq(id: string): number | null {
 }
 
 /**
- * Whether a user message follows the message `anchorId` (the assistant reply
- * holding a block). Null when the anchor is not in the outline, so the
+ * Whether a human user message follows the message `anchorId` (the assistant
+ * reply holding a block). Null when the anchor is not in the outline, so the
  * caller can keep what it knew: a nested agent's message, or a reply the
  * outline no longer lists.
  *
  * A user row whose sequence is below one already seen is out of place, not a
  * reply: BB's outline can list a rejected steer, sent long before, at its end.
+ * Automated turns still advance `highest` so an older rejected steer after the
+ * anchor stays ignored, without themselves superseding the reply.
  */
 export function hasLaterUserMessage(items: readonly OutlineItem[] | null, anchorId: string): boolean | null {
   if (items === null) return null;
@@ -31,8 +45,8 @@ export function hasLaterUserMessage(items: readonly OutlineItem[] | null, anchor
     if (item.role !== "user") continue;
     const seq = userSeq(item.id);
     if (seq !== null && seq < highest) continue;
-    if (index > anchor) return true;
     if (seq !== null) highest = seq;
+    if (index > anchor && !isAutomatedTurnPreview(item.preview)) return true;
   }
   return false;
 }
