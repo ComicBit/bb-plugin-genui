@@ -10,6 +10,7 @@ import { toast } from "sonner";
 import { experimental_saveFile, useBbNavigate } from "@get-bb/plugin-sdk/app";
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
+import { useBrowserDimmingModal } from "@/hooks/useBrowserDimmingModal";
 import { processPartialHtml } from "../core/partialHtml";
 import {
   blockedNote,
@@ -298,6 +299,7 @@ function AppFrame({
   const fullRef = useRef(full);
   fullRef.current = full;
   const bounds = usePaneBounds(dialogRef, full);
+  useBrowserDimmingModal(full);
 
   // Remembered at this width (a remount, a reload): open at it.
   useLayoutEffect(() => {
