@@ -78,3 +78,20 @@ describe("FullScreen in BB's split view", () => {
     expect(view.previousElementSibling).toBeNull();
   });
 });
+
+describe("FullScreen over BB's in-app browser", () => {
+  const count = () => (window as unknown as Record<symbol, number | undefined>)[Symbol.for("bb.browser-dimming-modal-count.v1")] ?? 0;
+
+  it("asks BB to hide the browser while open", () => {
+    host = split(1);
+    const changes = vi.fn();
+    window.addEventListener("bb:browser-dimming-modal-change", changes);
+    const before = count();
+    open();
+    expect(count()).toBe(before + 1);
+    act(() => root.unmount());
+    expect(count()).toBe(before);
+    expect(changes).toHaveBeenCalledTimes(2);
+    window.removeEventListener("bb:browser-dimming-modal-change", changes);
+  });
+});

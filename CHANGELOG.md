@@ -4,6 +4,11 @@ What changed in each version of the Generative UI plugin for BB. Update an insta
 
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Fixed
+- Full screen pictures, diagrams and apps, and dialogs such as Entity's detail, are no longer cut off by BB's in-app browser pane. The browser is a native view drawn over the page, so the plugin now asks BB to hide it while they're open, as BB's own dialogs do.
+
 ## [0.4.0] - 2026-12-23
 
 ### Added
@@ -145,6 +150,7 @@ Not released separately on GitHub; included in 0.2.2.
 
 First release: agents answer with ```ui blocks (86 components in 10 groups, from cards, tables and charts to maps, boards, roadmaps and quizzes), interactive without extra model calls, reading files instead of retyped numbers, and sandboxed ```app blocks for anything else.
 
+[Unreleased]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.4.0...HEAD
 [0.4.0]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.3...v0.4.0
 [0.3.3]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/ComicBit/bb-plugin-genui/compare/v0.3.1...v0.3.2
