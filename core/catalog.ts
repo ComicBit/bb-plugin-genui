@@ -176,7 +176,7 @@ export const COMPONENTS = {
       { name: "stacked", kind: "boolean", optional: true },
       source,
     ],
-    summary: "series: numbers or {name: numbers | {values, tone}}; labels: scatter x values, histogram bin edges or []; heatmap: series = rows",
+    summary: 'series: [1, 2] or {Web: [1, 2], App: {values: [3, 4], tone: "good"}}; labels: scatter x values, histogram bin edges or []; heatmap: series = rows',
   },
   Sparkline: {
     group: "Data",

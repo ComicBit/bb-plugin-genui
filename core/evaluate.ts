@@ -577,6 +577,12 @@ class Interpreter {
           return isNumbers(toned.values ?? null);
         };
         if (isNumbers(value) || (isPlainObject(value) && Object.values(value).every(isSeries))) return value;
+        if (isList(value) && value.every(isPlainObject)) {
+          throw new RuntimeError(
+            arg.pos,
+            `${label} received a list of objects. Use a numeric list like [1, 2] or an object keyed by series name like {Web: [1, 2]}.`,
+          );
+        }
         break;
       }
       case "function":

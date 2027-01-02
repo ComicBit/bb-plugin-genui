@@ -94,6 +94,24 @@ Card("Deploy", [
   });
 });
 
+describe("Chart series", () => {
+  it.each(['[{name: "Web", values: [1, 2]}]', '[{Web: [1, 2]}, {App: [3, 4]}]'])(
+    "explains how to replace a list of objects: %s",
+    (series) => {
+      const { roots, messages } = render(`Chart("line", ["Mon", "Tue"], ${series})`);
+      expect(roots[0].type).toBe("Error");
+      expect(messages).toEqual([
+        "Chart series received a list of objects. Use a numeric list like [1, 2] or an object keyed by series name like {Web: [1, 2]}.",
+      ]);
+    },
+  );
+
+  it("accepts both suggested formats", () => {
+    expect(render('Chart("line", ["Mon", "Tue"], [1, 2])').messages).toEqual([]);
+    expect(render('Chart("line", ["Mon", "Tue"], {Web: [1, 2]})').messages).toEqual([]);
+  });
+});
+
 describe("binding checks", () => {
   it("require bindings written as $name", () => {
     expect(errors(`$q = ""\nInput($q + "x")`)[0]).toContain("`Input` value must be a state variable written as `$name`");
